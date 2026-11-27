@@ -81,7 +81,8 @@ are.na-blocks-canvas/
 │   ├── panes.js        # File mode: tiling panes, drag and drop, uploads, edits
 │   ├── context-menu.js # Right-click / long-press menu, block actions in details
 │   └── history.js      # Undo / redo history and confirmations
-└── index.html          # Main HTML file
+├── index.html          # Main HTML file
+└── CHANGELOG.md        # Release notes
 ```
 
 ## License
