@@ -23,3 +23,5 @@ yarn-error.log
 dist/
 build/
 *.log 
+# Wrangler local state
+.wrangler/

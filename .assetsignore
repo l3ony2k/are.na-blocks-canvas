@@ -1,0 +1,14 @@
+# Repo files that must not be served as static assets.
+.git
+.github
+.agents
+.wrangler
+node_modules
+test-results
+.DS_Store
+.gitignore
+.gitattributes
+.assetsignore
+wrangler.jsonc
+README.md
+LICENSE

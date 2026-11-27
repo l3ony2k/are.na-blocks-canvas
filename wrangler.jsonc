@@ -1,0 +1,19 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  // Static site served as Workers static assets (migrated from Pages).
+  "name": "are-na-blocks-canvas",
+  "compatibility_date": "2026-11-27",
+  "assets": {
+    // No build step: the repo root is the site. .assetsignore keeps the
+    // repo files (config, docs, .git) from being served.
+    "directory": ".",
+    // Same as Pages did with an index.html and no 404.html: unknown paths
+    // get index.html (the app routes with #slug).
+    "not_found_handling": "single-page-application"
+  },
+  "workers_dev": true,
+  "preview_urls": true,
+  "routes": [
+    { "pattern": "abc.lok.computer", "custom_domain": true }
+  ]
+}
