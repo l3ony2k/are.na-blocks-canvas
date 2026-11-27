@@ -47,10 +47,7 @@ function createFileListThumbnail(block) {
   } else {
     const label = document.createElement("span");
     label.textContent = { text: "TXT", link: "URL", attachment: "FILE", embed: "EMB", channel: "CH" }[block.kind] || "—";
-    if (block.kind === "channel") {
-      const visibilityClass = getVisibilityClass(block.visibility);
-      if (visibilityClass) label.classList.add(visibilityClass);
-    }
+    if (block.kind === "channel") addVisibilityClass(label, block.visibility);
     thumbnail.appendChild(label);
   }
   return thumbnail;
@@ -206,7 +203,7 @@ function buildFileGridCard(block, size, preview = null) {
   const card = document.createElement("article");
   card.className = `file-card file-card-${size}`;
   if (block.kind === "channel") {
-    card.classList.add("file-channel-card", `channel-vis-${block.visibility || "closed"}`);
+    card.classList.add("file-channel-card", getChannelCardClass(block.visibility));
   }
   const previewWrap = document.createElement("div");
   previewWrap.className = "file-grid-preview-wrap";
@@ -215,10 +212,11 @@ function buildFileGridCard(block, size, preview = null) {
 
   const text = document.createElement("div");
   text.className = "file-card-text";
+  const titleText = getFileTitle(block);
   const title = document.createElement("div");
   title.className = "file-item-title";
-  title.textContent = getFileTitle(block);
-  title.title = getFileTitle(block);
+  title.textContent = titleText;
+  title.title = titleText;
   const basicMeta = document.createElement("div");
   basicMeta.className = "file-item-meta file-basic-meta";
   basicMeta.textContent = `${block.kind || "unknown"} · ${getFileAuthor(block)}`;
@@ -258,10 +256,7 @@ function buildFileListRow(block) {
   thumbnailCell.className = "file-thumbnail-cell";
   thumbnailCell.appendChild(createFileListThumbnail(block));
   const titleCell = createFileListCell(getFileListTitle(block), "file-list-title", getFileTitle(block));
-  if (block.kind === "channel") {
-    const visibilityClass = getVisibilityClass(block.visibility);
-    if (visibilityClass) titleCell.classList.add(visibilityClass);
-  }
+  if (block.kind === "channel") addVisibilityClass(titleCell, block.visibility);
   row.append(
     thumbnailCell,
     titleCell,

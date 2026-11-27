@@ -77,11 +77,11 @@ function getTranslateYValue(element) {
 }
 
 function updateThemeToggleText(theme) {
-  const themeToggle = document.getElementById("theme-toggle");
+  const text = theme === "system" ? "sys" : theme.toLowerCase();
+  document.getElementById("theme-toggle").textContent = text;
   const moreThemeButton = document.getElementById("more-theme-button");
-  themeToggle.textContent = theme === "system" ? "sys" : theme.toLowerCase();
   if (moreThemeButton) {
-    moreThemeButton.textContent = theme === "system" ? "sys" : theme.toLowerCase();
+    moreThemeButton.textContent = text;
   }
 }
 
@@ -322,28 +322,23 @@ function addMetaItem(label, value, linkHref, isHTML = false, valueClassName = ""
   return item;
 }
 
-function navigateToChannel(slug, forceRefresh = false, event = null) {
-  if (!slug) {
-    return;
-  }
+// Leave the detail views for a channel or @user: in place, or beside the
+// focused pane on ⌘/Ctrl-click in File mode.
+function openSlugFromDetail(slug, event, forceRefresh = false) {
   closeAllDetailViews();
-  if (canOpenPanes() && wantsNewPane(event)) {
+  if (opensInNewPane(event)) {
     openInNewPane(slug);
     return;
   }
-  router.navigate(String(slug), true, forceRefresh);
+  router.navigate(slug, true, forceRefresh);
+}
+
+function navigateToChannel(slug, forceRefresh = false, event = null) {
+  if (slug) openSlugFromDetail(String(slug), event, forceRefresh);
 }
 
 function navigateToUser(userSlug, event = null) {
-  if (!userSlug) {
-    return;
-  }
-  closeAllDetailViews();
-  if (canOpenPanes() && wantsNewPane(event)) {
-    openInNewPane(`@${userSlug}`);
-    return;
-  }
-  router.navigate(`@${userSlug}`);
+  if (userSlug) openSlugFromDetail(`@${userSlug}`, event);
 }
 
 // File mode is open, so channels can open beside the current one.
@@ -351,19 +346,34 @@ function canOpenPanes() {
   return typeof PANES !== "undefined" && PANES.active && typeof openInNewPane === "function";
 }
 
-// "Open in New Pane" for the detail view's action rows (File mode only).
-function makeNewPaneButton(slug) {
+// The event asks for a new pane (⌘/Ctrl, middle click) and File mode can.
+function opensInNewPane(event) {
+  return canOpenPanes() && wantsNewPane(event);
+}
+
+// "Open in new pane" button (File mode only): a labelled detail action
+// button, or with `announce` the compact icon button of a connection row.
+function makeNewPaneButton(slug, announce = null) {
   const button = document.createElement("button");
   button.type = "button";
-  button.className = "detail-action-button detail-action-secondary detail-action-new-pane";
-  button.title = "Open beside the current pane (⌘/Ctrl-click or middle-click anywhere does the same)";
+  if (announce) {
+    button.className = "connection-new-pane";
+    button.title = `Open "${announce}" in a new pane`;
+    button.setAttribute("aria-label", button.title);
+  } else {
+    button.className = "detail-action-button detail-action-secondary detail-action-new-pane";
+    button.title = "Open beside the current pane (⌘/Ctrl-click or middle-click anywhere does the same)";
+  }
   if (typeof paneIcon === "function") {
     button.appendChild(paneIcon("split-right"));
   }
-  button.appendChild(document.createTextNode("Open in New Pane"));
+  if (!announce) {
+    button.appendChild(document.createTextNode("Open in New Pane"));
+  }
   button.addEventListener("click", () => {
-    closeAllDetailViews();
-    openInNewPane(slug);
+    // The row button keeps the list open so several can be popped out.
+    if (!announce) closeAllDetailViews();
+    openInNewPane(slug, { announce });
   });
   return button;
 }
@@ -404,40 +414,79 @@ function previewChannel(slug, options = {}) {
 }
 
 function resetDetailPanels() {
-  document.getElementById("detail-view-content").innerHTML = "";
-  document.getElementById("detail-view-link").innerHTML = "";
-  document.getElementById("detail-view-info").innerHTML = "";
-  document.getElementById("detail-view-meta").innerHTML = "";
+  ["content", "link", "info", "meta"].forEach((part) => {
+    document.getElementById(`detail-view-${part}`).innerHTML = "";
+  });
 }
 
+function setDetailHeader(title, arenaHref) {
+  const titleElement = document.getElementById("detail-view-title");
+  titleElement.textContent = title;
+  titleElement.title = title;
+  document.getElementById("detail-view-arena-link").href = arenaHref;
+}
+
+// Common start of a detail view: a fresh request token, empty panels, the
+// title and are.na link (when given), and the panel shown.
+function openDetail({ title = null, arenaHref = "#" } = {}) {
+  const token = beginDetailRequest();
+  resetDetailPanels();
+  if (title != null) {
+    setDetailHeader(title, arenaHref);
+  }
+  document.getElementById("detail-view").style.display = "flex";
+  return {
+    token,
+    content: document.getElementById("detail-view-content"),
+    meta: document.getElementById("detail-view-meta"),
+  };
+}
+
+// Everything that depends on a channel's visibility: its label, the header
+// status word, the text color class, the address bar class and the card
+// border class (shared with the canvas channel blocks).
+const CHANNEL_VISIBILITY = {
+  public: { label: "Public", status: "Open", textClass: "vis-public", inputClass: "channel-status-public", cardClass: "channel-vis-public" },
+  private: { label: "Private", status: "Private", textClass: "vis-private", inputClass: "channel-status-private", cardClass: "channel-vis-private" },
+  closed: { label: "Closed", status: "Closed", textClass: "vis-closed", inputClass: "channel-status-closed", cardClass: "channel-vis-closed" },
+};
+const CHANNEL_INPUT_STATUS_CLASSES = Object.values(CHANNEL_VISIBILITY).map((entry) => entry.inputClass);
+
 function getChannelVisibilityLabel(visibility) {
-  return (
-    {
-      public: "Public",
-      closed: "Closed",
-      private: "Private",
-    }[visibility] || "Unknown"
-  );
+  return CHANNEL_VISIBILITY[visibility]?.label || "Unknown";
+}
+
+// "Open" / "Private" / "Closed", or null when unknown.
+function getChannelVisibilityStatus(visibility) {
+  return CHANNEL_VISIBILITY[visibility]?.status || null;
 }
 
 function getVisibilityClass(visibility) {
-  return (
-    {
-      public: "vis-public",
-      private: "vis-private",
-      closed: "vis-closed",
-    }[visibility] || ""
-  );
+  return CHANNEL_VISIBILITY[visibility]?.textClass || "";
+}
+
+function addVisibilityClass(element, visibility) {
+  const className = getVisibilityClass(visibility);
+  if (className) {
+    element.classList.add(className);
+  }
 }
 
 function getChannelInputStatusClass(visibility) {
-  return (
-    {
-      public: "channel-status-public",
-      private: "channel-status-private",
-      closed: "channel-status-closed",
-    }[visibility] || ""
-  );
+  return CHANNEL_VISIBILITY[visibility]?.inputClass || "";
+}
+
+// Unknown visibility borders like a closed channel.
+function getChannelCardClass(visibility) {
+  return (CHANNEL_VISIBILITY[visibility] || CHANNEL_VISIBILITY.closed).cardClass;
+}
+
+function setChannelInputStatus(group, visibility) {
+  group.classList.remove(...CHANNEL_INPUT_STATUS_CLASSES);
+  const statusClass = getChannelInputStatusClass(visibility);
+  if (statusClass) {
+    group.classList.add(statusClass);
+  }
 }
 
 function updateChannelInputDisplay() {
@@ -453,7 +502,7 @@ function updateChannelInputDisplay() {
     input.value = "";
     title.textContent = "open a channel";
     meta.textContent = "empty pane";
-    group.classList.remove("channel-status-public", "channel-status-private", "channel-status-closed");
+    setChannelInputStatus(group, null);
     return;
   }
 
@@ -473,11 +522,7 @@ function updateChannelInputDisplay() {
     if (info.counts?.contents != null) {
       metaParts.push(`${info.counts.contents} blocks`);
     }
-    metaParts.push(
-      { public: "Open", private: "Private", closed: "Closed" }[
-        info.visibility
-      ] || "Channel",
-    );
+    metaParts.push(getChannelVisibilityStatus(info.visibility) || "Channel");
     if (info.owner?.name) {
       metaParts.push(`by ${info.owner.name}`);
     }
@@ -485,16 +530,7 @@ function updateChannelInputDisplay() {
     metaParts = [slug, "loading..."];
   }
   meta.textContent = metaParts.filter(Boolean).join(" · ");
-
-  group.classList.remove(
-    "channel-status-public",
-    "channel-status-private",
-    "channel-status-closed",
-  );
-  const statusClass = getChannelInputStatusClass(info?.visibility);
-  if (statusClass) {
-    group.classList.add(statusClass);
-  }
+  setChannelInputStatus(group, info?.visibility);
 }
 
 function activateChannelInput() {
@@ -532,184 +568,202 @@ function isDetailTokenActive(token) {
   return STATE.activeDetailToken === token;
 }
 
-// "Connections" meta section: how many channels an item appears in, with an
-// expandable, paginated list. Counts require a request, so the slot is
-// created empty (hidden) and filled asynchronously; items with zero
-// connections show nothing at all.
-function setupConnectionsSection(item, requestToken) {
-  const metaContainer = document.getElementById("detail-view-meta");
+// --- Paged meta lists ---------------------------------------------------------
+// Connections and Comments share one component: "<label>: N things ▸" toggles
+// a list paged with a "Load more (shown/total)" button. Without a known
+// `total` the first page loads right away (the row shows "loading..." until
+// the count arrives, and "none" for zero); with one, the list only loads on
+// first expand.
+function createPagedMetaList({ label, noun, total = null, slotClass, listClass = "", itemSelector, fetchPage, renderItem, requestToken }) {
   const slot = document.createElement("div");
-  slot.className = "meta-item meta-wide connections-slot";
-  // Render the row immediately alongside the other meta items (no layout
-  // shift once the count arrives); the value starts as a loading state.
+  slot.className = `meta-item meta-wide ${slotClass}`;
   const strong = document.createElement("strong");
-  strong.textContent = "Connections: ";
-  const status = document.createElement("span");
-  status.className = "connections-status";
-  status.textContent = "loading...";
+  strong.textContent = `${label}: `;
   slot.appendChild(strong);
-  slot.appendChild(status);
-  metaContainer.appendChild(slot);
-  populateConnectionsSection(slot, status, item, requestToken);
-}
+  document.getElementById("detail-view-meta").appendChild(slot);
 
-async function populateConnectionsSection(slot, status, item, requestToken) {
-  const per = CONFIG.connectionsPerPage;
-  const isChannel = item.kind === "channel";
-  const fetchPage = (page) => (isChannel ? arenaAPI.getChannelConnectionsPage(item.slug || item.id, page, per) : arenaAPI.getBlockConnectionsPage(item.id, page, per));
-
-  let firstPage;
-  try {
-    firstPage = await fetchPage(1);
-  } catch (error) {
-    console.error("Error fetching connections:", error);
-    if (isDetailTokenActive(requestToken) && slot.isConnected) {
-      status.textContent = "failed to load";
-    }
-    return;
-  }
-
-  if (!isDetailTokenActive(requestToken) || !slot.isConnected) {
-    return;
-  }
-
-  const total = firstPage.meta?.total_count ?? firstPage.data.length;
-  if (!total) {
-    status.textContent = "none";
-    return;
-  }
-
-  const channelWord = total === 1 ? "channel" : "channels";
+  const list = document.createElement("div");
+  list.className = `connections-list ${listClass}`.trim();
   const toggle = document.createElement("a");
   toggle.href = "#";
   toggle.className = "connections-toggle";
-  toggle.textContent = `${total} ${channelWord} ▸`;
-
-  const list = document.createElement("div");
-  list.className = "connections-list";
-
-  const pager = { page: 1, meta: firstPage.meta, loading: false };
+  const pager = { page: 0, loading: false };
   let loadMoreButton = null;
 
-  function appendChannels(channels) {
-    channels.forEach((channel) => {
-      const row = document.createElement("button");
-      row.type = "button";
-      row.className = "connection-item";
-      row.dataset.slug = channel.slug || String(channel.id);
+  const countText = () => `${total} ${total === 1 ? noun : `${noun}s`}`;
+  // The first automatic load drops a late response once the detail moved
+  // on. Loads the user started only need the slot still on the page, so
+  // they survive a panel stacked on top (which changes the token).
+  const initialIsStale = () => !isDetailTokenActive(requestToken) || !slot.isConnected;
+  const userIsStale = () => !slot.isConnected;
 
-      const title = document.createElement("span");
-      title.className = "connection-title";
-      const visibilityClass = getVisibilityClass(channel.visibility);
-      if (visibilityClass) {
-        title.classList.add(visibilityClass);
-      }
-      title.textContent = channel.title || "Untitled Channel";
-
-      const info = document.createElement("span");
-      info.className = "connection-info";
-      const parts = [];
-      if (channel.owner?.name) {
-        parts.push(channel.owner.name);
-      }
-      if (channel.counts?.contents != null) {
-        parts.push(`${channel.counts.contents} blocks`);
-      }
-      info.textContent = parts.join(" · ");
-
-      row.appendChild(title);
-      row.appendChild(info);
-      const channelSlug = String(channel.slug || channel.id);
-      const channelTitle = channel.title || "Untitled Channel";
-      row.addEventListener("click", (event) => {
-        // ⌘/Ctrl-click opens beside and keeps this list open, like a
-        // browser's new tab, so several can be popped out in a row.
-        if (canOpenPanes() && wantsNewPane(event)) {
-          openInNewPane(channelSlug, { announce: channelTitle });
-          return;
-        }
-        // Stack the new channel panel on top of the current detail instead
-        // of replacing it, closing it comes right back here.
-        previewChannel(channel.slug || channel.id, {
-          stacked: true,
-          title: channel.title || "Channel",
-          contextItem: channel,
-          arenaUrl: channel.arenaUrl,
-        });
-      });
-
-      let entry = row;
-      if (canOpenPanes()) {
-        bindMiddleClickNewPane(row, channelSlug, { announce: channelTitle });
-        entry = document.createElement("div");
-        entry.className = "connection-row";
-        const newPane = document.createElement("button");
-        newPane.type = "button";
-        newPane.className = "connection-new-pane";
-        newPane.title = `Open "${channelTitle}" in a new pane`;
-        newPane.setAttribute("aria-label", newPane.title);
-        newPane.appendChild(paneIcon("split-right"));
-        newPane.addEventListener("click", () => openInNewPane(channelSlug, { announce: channelTitle }));
-        entry.append(row, newPane);
-      }
-
+  function appendItems(items) {
+    items.forEach((item) => {
+      const row = renderItem(item);
       if (loadMoreButton && loadMoreButton.parentElement === list) {
-        list.insertBefore(entry, loadMoreButton);
+        list.insertBefore(row, loadMoreButton);
       } else {
-        list.appendChild(entry);
+        list.appendChild(row);
       }
     });
   }
 
-  if (firstPage.meta?.has_more_pages) {
-    loadMoreButton = document.createElement("button");
-    loadMoreButton.type = "button";
-    loadMoreButton.className = "connections-load-more";
-    loadMoreButton.textContent = `Load more (${firstPage.data.length}/${total})`;
-    loadMoreButton.addEventListener("click", async () => {
-      if (pager.loading) {
-        return;
-      }
-      pager.loading = true;
+  function syncLoadMore(hasMore) {
+    if (!hasMore) {
+      loadMoreButton?.remove();
+      loadMoreButton = null;
+      return;
+    }
+    if (!loadMoreButton) {
+      loadMoreButton = document.createElement("button");
+      loadMoreButton.type = "button";
+      loadMoreButton.className = "connections-load-more";
+      loadMoreButton.addEventListener("click", () => loadNextPage(userIsStale).catch(() => {}));
+      list.appendChild(loadMoreButton);
+    }
+    loadMoreButton.textContent = `Load more (${list.querySelectorAll(itemSelector).length}/${total})`;
+  }
+
+  // Resolves with the page, or null when it was skipped or arrived stale.
+  async function loadNextPage(isStale) {
+    if (pager.loading) {
+      return null;
+    }
+    pager.loading = true;
+    if (loadMoreButton) {
       loadMoreButton.textContent = "Loading...";
-      try {
-        const nextPage = await fetchPage(pager.page + 1);
-        // User-started: still wanted while a panel is stacked on top (the
-        // token changes then). Reusing or closing this panel detaches the slot.
-        if (!slot.isConnected) {
-          return;
-        }
-        pager.page += 1;
-        pager.meta = nextPage.meta;
-        appendChannels(nextPage.data);
-        if (nextPage.meta?.has_more_pages) {
-          const shown = list.querySelectorAll(".connection-item").length;
-          loadMoreButton.textContent = `Load more (${shown}/${total})`;
-        } else {
-          loadMoreButton.remove();
-        }
-      } catch (error) {
-        console.error("Error fetching more connections:", error);
-        loadMoreButton.textContent = "Load more (failed, click to retry)";
-      } finally {
-        pager.loading = false;
+    }
+    try {
+      const result = await fetchPage(pager.page + 1);
+      if (isStale()) {
+        return null;
       }
-    });
-  }
-
-  appendChannels(firstPage.data);
-  if (loadMoreButton) {
-    list.appendChild(loadMoreButton);
+      pager.page += 1;
+      if (total == null) {
+        total = result.meta?.total_count ?? result.data.length;
+      }
+      appendItems(result.data);
+      syncLoadMore(result.meta?.has_more_pages);
+      return result;
+    } catch (error) {
+      console.error(`Error fetching ${label.toLowerCase()}:`, error);
+      if (loadMoreButton) {
+        loadMoreButton.textContent = "Load more (failed, click to retry)";
+      }
+      throw error;
+    } finally {
+      pager.loading = false;
+    }
   }
 
   toggle.addEventListener("click", (event) => {
     event.preventDefault();
     const open = list.classList.toggle("show");
-    toggle.textContent = `${total} ${channelWord} ${open ? "▾" : "▸"}`;
+    toggle.textContent = `${countText()} ${open ? "▾" : "▸"}`;
+    if (open && pager.page === 0) {
+      loadNextPage(userIsStale).catch(() => {});
+    }
   });
 
-  status.replaceWith(toggle);
-  slot.appendChild(list);
+  if (total != null) {
+    toggle.textContent = `${countText()} ▸`;
+    slot.append(toggle, list);
+    return;
+  }
+
+  const status = document.createElement("span");
+  status.className = "connections-status";
+  status.textContent = "loading...";
+  slot.appendChild(status);
+  loadNextPage(initialIsStale).then(
+    (result) => {
+      if (!result) {
+        return;
+      }
+      if (!total) {
+        status.textContent = "none";
+        return;
+      }
+      toggle.textContent = `${countText()} ▸`;
+      status.replaceWith(toggle);
+      slot.appendChild(list);
+    },
+    () => {
+      if (!initialIsStale()) {
+        status.textContent = "failed to load";
+      }
+    },
+  );
+}
+
+// "Connections" meta section: the channels an item appears in. Rows open the
+// channel as a panel stacked on this one; in File mode they also open in a
+// new pane (⌘/Ctrl-click, middle-click or the row's own button).
+function setupConnectionsSection(item, requestToken) {
+  const per = CONFIG.connectionsPerPage;
+  const isChannel = item.kind === "channel";
+  createPagedMetaList({
+    label: "Connections",
+    noun: "channel",
+    slotClass: "connections-slot",
+    itemSelector: ".connection-item",
+    requestToken,
+    fetchPage: (page) => (isChannel ? arenaAPI.getChannelConnectionsPage(item.slug || item.id, page, per) : arenaAPI.getBlockConnectionsPage(item.id, page, per)),
+    renderItem: buildConnectionRow,
+  });
+}
+
+function buildConnectionRow(channel) {
+  const channelSlug = String(channel.slug || channel.id);
+  const channelTitle = channel.title || "Untitled Channel";
+  const row = document.createElement("button");
+  row.type = "button";
+  row.className = "connection-item";
+  // Random surf highlights rows by this slug.
+  row.dataset.slug = channelSlug;
+
+  const title = document.createElement("span");
+  title.className = "connection-title";
+  addVisibilityClass(title, channel.visibility);
+  title.textContent = channelTitle;
+
+  const info = document.createElement("span");
+  info.className = "connection-info";
+  const parts = [];
+  if (channel.owner?.name) {
+    parts.push(channel.owner.name);
+  }
+  if (channel.counts?.contents != null) {
+    parts.push(`${channel.counts.contents} blocks`);
+  }
+  info.textContent = parts.join(" · ");
+
+  row.append(title, info);
+  row.addEventListener("click", (event) => {
+    // ⌘/Ctrl-click opens beside and keeps this list open, like a
+    // browser's new tab, so several can be popped out in a row.
+    if (opensInNewPane(event)) {
+      openInNewPane(channelSlug, { announce: channelTitle });
+      return;
+    }
+    // Stack the new channel panel on top of the current detail instead
+    // of replacing it, closing it comes right back here.
+    previewChannel(channel.slug || channel.id, {
+      stacked: true,
+      title: channel.title || "Channel",
+      contextItem: channel,
+      arenaUrl: channel.arenaUrl,
+    });
+  });
+
+  if (!canOpenPanes()) {
+    return row;
+  }
+  bindMiddleClickNewPane(row, channelSlug, { announce: channelTitle });
+  const entry = document.createElement("div");
+  entry.className = "connection-row";
+  entry.append(row, makeNewPaneButton(channelSlug, channelTitle));
+  return entry;
 }
 
 // "Comments" meta section. The count comes free with the block data, so the
@@ -719,170 +773,93 @@ function setupCommentsSection(block, requestToken) {
   if (!total || total < 1) {
     return;
   }
-
-  const metaContainer = document.getElementById("detail-view-meta");
-  const slot = document.createElement("div");
-  slot.className = "meta-item meta-wide comments-slot";
-
-  const strong = document.createElement("strong");
-  strong.textContent = "Comments: ";
-
-  const commentWord = total === 1 ? "comment" : "comments";
-  const toggle = document.createElement("a");
-  toggle.href = "#";
-  toggle.className = "connections-toggle";
-  toggle.textContent = `${total} ${commentWord} ▸`;
-
-  const list = document.createElement("div");
-  list.className = "connections-list comments-list";
-
-  const pager = { page: 0, meta: null, loading: false };
-  let loadMoreButton = null;
-
-  function bindCommentMentionLinks(body) {
-    body.querySelectorAll("a[href]").forEach((link) => {
-      if (!link.textContent.trim().startsWith("@")) {
-        return;
-      }
-
-      let url;
-      try {
-        url = new URL(link.getAttribute("href"), window.location.origin);
-      } catch (error) {
-        return;
-      }
-
-      if (
-        url.origin !== window.location.origin &&
-        !["are.na", "www.are.na"].includes(url.hostname)
-      ) {
-        return;
-      }
-
-      const match = url.pathname.match(/^\/([^/]+)\/?$/);
-      if (!match) {
-        return;
-      }
-
-      const userSlug = decodeURIComponent(match[1]);
-      link.href = `#@${userSlug}`;
-      link.addEventListener("click", (event) => {
-        event.preventDefault();
-        previewUser(userSlug, { stacked: true });
-      });
-    });
-  }
-
-  function appendComments(comments) {
-    comments.forEach((comment) => {
-      const row = document.createElement("div");
-      row.className = "comment-item";
-
-      const header = document.createElement("div");
-      header.className = "comment-header";
-
-      if (comment.user?.slug) {
-        const author = document.createElement("a");
-        author.href = `#@${comment.user.slug}`;
-        author.className = "comment-author";
-        author.addEventListener("click", (event) => {
-          event.preventDefault();
-          previewUser(comment.user.slug, { stacked: true });
-        });
-        author.textContent = comment.user.name || "Unknown";
-        header.appendChild(author);
-      } else {
-        const author = document.createElement("span");
-        author.className = "comment-author";
-        author.textContent = comment.user?.name || "Unknown";
-        header.appendChild(author);
-      }
-
-      const time = document.createElement("span");
-      time.className = "comment-time";
-      time.textContent = comment.createdAt ? formatRelativeTime(comment.createdAt) : "";
-
-      header.appendChild(time);
-      row.appendChild(header);
-
-      const body = document.createElement("div");
-      body.className = "comment-body";
-      if (comment.bodyHtml) {
-        setApiHtml(body, comment.bodyHtml);
-        bindCommentMentionLinks(body);
-      } else {
-        body.textContent = comment.bodyPlain;
-      }
-      row.appendChild(body);
-
-      if (loadMoreButton && loadMoreButton.parentElement === list) {
-        list.insertBefore(row, loadMoreButton);
-      } else {
-        list.appendChild(row);
-      }
-    });
-  }
-
-  async function loadPage(page) {
-    pager.loading = true;
-    try {
-      const result = await arenaAPI.getBlockCommentsPage(block.id, page, CONFIG.commentsPerPage);
-      // Opened by the user: keep it even if a panel was stacked on top since.
-      if (!slot.isConnected) {
-        return;
-      }
-      pager.page = page;
-      pager.meta = result.meta;
-      appendComments(result.data);
-
-      if (result.meta?.has_more_pages) {
-        if (!loadMoreButton) {
-          loadMoreButton = document.createElement("button");
-          loadMoreButton.type = "button";
-          loadMoreButton.className = "connections-load-more";
-          loadMoreButton.addEventListener("click", () => {
-            if (!pager.loading) {
-              loadMoreButton.textContent = "Loading...";
-              loadPage(pager.page + 1);
-            }
-          });
-          list.appendChild(loadMoreButton);
-        }
-        loadMoreButton.textContent = `Load more (${list.querySelectorAll(".comment-item").length}/${total})`;
-      } else if (loadMoreButton) {
-        loadMoreButton.remove();
-        loadMoreButton = null;
-      }
-    } catch (error) {
-      console.error("Error fetching comments:", error);
-    } finally {
-      pager.loading = false;
-    }
-  }
-
-  toggle.addEventListener("click", (event) => {
-    event.preventDefault();
-    const open = list.classList.toggle("show");
-    toggle.textContent = `${total} ${commentWord} ${open ? "▾" : "▸"}`;
-    if (open && pager.page === 0 && !pager.loading) {
-      loadPage(1);
-    }
+  createPagedMetaList({
+    label: "Comments",
+    noun: "comment",
+    total,
+    slotClass: "comments-slot",
+    listClass: "comments-list",
+    itemSelector: ".comment-item",
+    requestToken,
+    fetchPage: (page) => arenaAPI.getBlockCommentsPage(block.id, page, CONFIG.commentsPerPage),
+    renderItem: buildCommentRow,
   });
-
-  slot.appendChild(strong);
-  slot.appendChild(toggle);
-  slot.appendChild(list);
-  metaContainer.appendChild(slot);
 }
 
-// "Connect" meta section: add this block to one of your channels.
-// Requires login with a write-scope token; read-only tokens get a
-// clear explanation instead of a raw 403.
+// @mentions in a comment point at are.na profiles; open them in the app.
+function bindCommentMentionLinks(body) {
+  body.querySelectorAll("a[href]").forEach((link) => {
+    if (!link.textContent.trim().startsWith("@")) {
+      return;
+    }
+
+    let url;
+    try {
+      url = new URL(link.getAttribute("href"), window.location.origin);
+    } catch (error) {
+      return;
+    }
+
+    if (url.origin !== window.location.origin && !["are.na", "www.are.na"].includes(url.hostname)) {
+      return;
+    }
+
+    const match = url.pathname.match(/^\/([^/]+)\/?$/);
+    if (!match) {
+      return;
+    }
+
+    const userSlug = decodeURIComponent(match[1]);
+    link.href = `#@${userSlug}`;
+    link.addEventListener("click", (event) => {
+      event.preventDefault();
+      previewUser(userSlug, { stacked: true });
+    });
+  });
+}
+
+function buildCommentRow(comment) {
+  const row = document.createElement("div");
+  row.className = "comment-item";
+
+  const header = document.createElement("div");
+  header.className = "comment-header";
+
+  const userSlug = comment.user?.slug;
+  const author = document.createElement(userSlug ? "a" : "span");
+  if (userSlug) {
+    author.href = `#@${userSlug}`;
+    author.addEventListener("click", (event) => {
+      event.preventDefault();
+      previewUser(userSlug, { stacked: true });
+    });
+  }
+  author.className = "comment-author";
+  author.textContent = comment.user?.name || "Unknown";
+
+  const time = document.createElement("span");
+  time.className = "comment-time";
+  time.textContent = comment.createdAt ? formatRelativeTime(comment.createdAt) : "";
+
+  header.append(author, time);
+  row.appendChild(header);
+
+  const body = document.createElement("div");
+  body.className = "comment-body";
+  if (comment.bodyHtml) {
+    setApiHtml(body, comment.bodyHtml);
+    bindCommentMentionLinks(body);
+  } else {
+    body.textContent = comment.bodyPlain;
+  }
+  row.appendChild(body);
+  return row;
+}
+
 // "Connect" action: a button in the block or channel detail that opens a
 // searchable picker of your channels as a stacked panel. Requires login
 // with a write-scope token; read-only tokens get a clear explanation.
 function setupConnectSection(item, requestToken, options = {}) {
-  const metaContainer = document.getElementById("detail-view-meta");
   // Scoped to the top panel: a covered (stacked) channel panel keeps its own
   // #channel-detail-actions, which getElementById would find first.
   const channelActionRow = document.getElementById("detail-view")?.querySelector("#channel-detail-actions");
@@ -914,23 +891,20 @@ function setupConnectSection(item, requestToken, options = {}) {
     showConnectPickerPanel(item);
   });
 
-  if (channelActionRow) {
-    if (sourceButton) {
-      channelActionRow.appendChild(sourceButton);
-    }
-    channelActionRow.appendChild(button);
-  } else {
-    const slot = document.createElement("div");
-    slot.className =
-      "meta-item meta-wide connect-slot detail-actions-slot";
-    if (sourceButton) {
-      slot.appendChild(sourceButton);
-    }
-    slot.appendChild(button);
-    metaContainer.appendChild(slot);
+  // Channels put their actions next to "Go to Channel"; blocks get a row in
+  // the meta strip.
+  let actionRow = channelActionRow;
+  if (!actionRow) {
+    actionRow = document.createElement("div");
+    actionRow.className = "meta-item meta-wide connect-slot detail-actions-slot";
+    document.getElementById("detail-view-meta").appendChild(actionRow);
   }
+  if (sourceButton) {
+    actionRow.appendChild(sourceButton);
+  }
+  actionRow.appendChild(button);
   // Edit, move, remove and copy link for the block these details came from.
-  if (typeof appendDetailActions === "function") appendDetailActions(button.parentElement, item);
+  if (typeof appendDetailActions === "function") appendDetailActions(actionRow, item);
 }
 
 // --- Searchable list --------------------------------------------------------
@@ -1020,19 +994,16 @@ function showConnectPickerPanel(item) {
   const isChannel = item.kind === "channel";
   const connectableType = isChannel ? "Channel" : "Block";
   pushDetailView();
-  const requestToken = beginDetailRequest();
-  resetDetailPanels();
-
-  const titleElement = document.getElementById("detail-view-title");
-  titleElement.textContent = "Connect to Channel";
-  titleElement.title = "Connect to Channel";
-  document.getElementById("detail-view-arena-link").href = item.arenaUrl || (isChannel ? `https://www.are.na/channel/${item.slug}` : `https://www.are.na/block/${item.id}`);
+  const { token: requestToken, content } = openDetail({
+    title: "Connect to Channel",
+    arenaHref: item.arenaUrl || (isChannel ? `https://www.are.na/channel/${item.slug}` : `https://www.are.na/block/${item.id}`),
+  });
 
   const list = createSearchableList({
     placeholder: "search your channels...",
     emptyText: "no channels yet, create one on are.na first",
   });
-  document.getElementById("detail-view-content").appendChild(list.element);
+  content.appendChild(list.element);
   list.setHint("loading your channels...");
   list.focus();
 
@@ -1175,12 +1146,8 @@ function showToast(options = {}) {
 
 function renderChannelDetailContent(channelData, followerCount, options = {}) {
   const detailContent = document.getElementById("detail-view-content");
-  const detailTitle = document.getElementById("detail-view-title");
-  const arenaLink = document.getElementById("detail-view-arena-link");
-
   resetDetailPanels();
-  detailTitle.textContent = options.title || channelData.title || "Channel";
-  arenaLink.href = options.arenaUrl || channelData.arenaUrl || `https://www.are.na/channel/${channelData.slug}`;
+  setDetailHeader(options.title || channelData.title || "Channel", options.arenaUrl || channelData.arenaUrl || `https://www.are.na/channel/${channelData.slug}`);
 
   const contentWrapper = document.createElement("div");
   contentWrapper.id = "channel-detail-container";
@@ -1278,11 +1245,9 @@ async function showChannelDetailBySlug(slug, options = {}) {
     return;
   }
 
-  const requestToken = beginDetailRequest();
-  const detailContent = document.getElementById("detail-view-content");
-  resetDetailPanels();
+  // The title stays as the caller set it while loading.
+  const { token: requestToken, content: detailContent } = openDetail();
   detailContent.innerHTML = '<div style="padding: 20px;">Loading channel details...</div>';
-  document.getElementById("detail-view").style.display = "flex";
 
   try {
     const [channelResult, followerResult] = await Promise.allSettled([arenaAPI.getChannel(slug), arenaAPI.getChannelFollowerCount(slug)]);
@@ -1309,16 +1274,10 @@ async function showChannelDetailBySlug(slug, options = {}) {
 
 function showAboutView() {
   closeAllDetailViews();
-
-  const detailView = document.getElementById("detail-view");
-  const detailTitle = document.getElementById("detail-view-title");
-  const detailContent = document.getElementById("detail-view-content");
-  const detailMeta = document.getElementById("detail-view-meta");
-  const arenaLink = document.getElementById("detail-view-arena-link");
-
-  resetDetailPanels();
-  beginDetailRequest();
-  detailTitle.textContent = "About Are.na Blocks Canvas";
+  const { content: detailContent, meta: detailMeta } = openDetail({
+    title: "About Are.na Blocks Canvas",
+    arenaHref: "https://www.are.na/lok",
+  });
 
   detailContent.innerHTML = `
     <div style="line-height: 1.6;">
@@ -1346,23 +1305,14 @@ function showAboutView() {
     event.preventDefault();
     previewUser("lok", { stacked: true });
   });
-
-  arenaLink.href = "https://www.are.na/lok";
-  detailView.style.display = "flex";
 }
 
 function showHelpView() {
   closeAllDetailViews();
-
-  const detailView = document.getElementById("detail-view");
-  const detailTitle = document.getElementById("detail-view-title");
-  const detailContent = document.getElementById("detail-view-content");
-  const detailMeta = document.getElementById("detail-view-meta");
-  const arenaLink = document.getElementById("detail-view-arena-link");
-
-  resetDetailPanels();
-  beginDetailRequest();
-  detailTitle.textContent = "Help";
+  const { content: detailContent, meta: detailMeta } = openDetail({
+    title: "Help",
+    arenaHref: "https://www.are.na/developers",
+  });
 
   detailContent.innerHTML = `
     <div style="line-height: 1.6;">
@@ -1420,24 +1370,13 @@ function showHelpView() {
       <strong>Tip:</strong> just wander freely and have fun.
     </div>
   `;
-
-  arenaLink.href = "https://www.are.na/developers";
-  detailView.style.display = "flex";
 }
 
 // Detail panel for a user (used as "channel info" of a @user view).
 async function showUserDetail(userSlug) {
-  const requestToken = beginDetailRequest();
-  const detailView = document.getElementById("detail-view");
-  const detailTitle = document.getElementById("detail-view-title");
-  const detailContent = document.getElementById("detail-view-content");
-  const arenaLink = document.getElementById("detail-view-arena-link");
-
-  resetDetailPanels();
-  detailTitle.textContent = `@${userSlug}`;
+  const arenaHref = `https://www.are.na/${userSlug}`;
+  const { token: requestToken, content: detailContent } = openDetail({ title: `@${userSlug}`, arenaHref });
   detailContent.innerHTML = '<div style="padding: 20px;">Loading user...</div>';
-  arenaLink.href = `https://www.are.na/${userSlug}`;
-  detailView.style.display = "flex";
 
   try {
     const profile = await arenaAPI.getUserProfile(userSlug);
@@ -1446,7 +1385,7 @@ async function showUserDetail(userSlug) {
     }
 
     resetDetailPanels();
-    detailTitle.textContent = profile.name || `@${userSlug}`;
+    setDetailHeader(profile.name || `@${userSlug}`, arenaHref);
 
     const wrapper = document.createElement("div");
     wrapper.id = "user-detail-container";
@@ -1512,23 +1451,13 @@ async function showUserDetail(userSlug) {
 // Full surf history as a detail panel (the menu shows only the tail).
 async function showHistoryView() {
   closeAllDetailViews();
-
-  beginDetailRequest();
-  const detailView = document.getElementById("detail-view");
-  const detailTitle = document.getElementById("detail-view-title");
-  const detailContent = document.getElementById("detail-view-content");
-  const arenaLink = document.getElementById("detail-view-arena-link");
-
-  resetDetailPanels();
-  detailTitle.textContent = "Recently Surfed";
-  arenaLink.href = "https://www.are.na";
-  detailView.style.display = "flex";
+  const { token: requestToken, content } = openDetail({ title: "Recently Surfed", arenaHref: "https://www.are.na" });
 
   const list = createSearchableList({
     placeholder: "search history...",
     emptyText: "no history yet, go surf something",
   });
-  detailContent.appendChild(list.element);
+  content.appendChild(list.element);
   list.setHint("loading...");
 
   let entries = [];
@@ -1536,6 +1465,9 @@ async function showHistoryView() {
     entries = await arenaDB.getHistory(200);
   } catch (error) {
     console.error("Failed to load history:", error);
+  }
+  if (!isDetailTokenActive(requestToken)) {
+    return;
   }
 
   list.setItems(
@@ -1546,7 +1478,7 @@ async function showHistoryView() {
       keywords: `${entry.title || ""} ${entry.slug}`,
       newPaneSlug: entry.slug,
       onSelect: (row, event) => {
-        if (canOpenPanes() && wantsNewPane(event)) {
+        if (opensInNewPane(event)) {
           openInNewPane(entry.slug, { announce: entry.title || entry.slug });
           return;
         }
@@ -1571,7 +1503,7 @@ function initHeaderBar() {
       if (activeChannel) {
         hideChannelDropdown();
         slugInput.blur();
-        if (canOpenPanes() && wantsNewPane(event)) openInNewPane(activeChannel);
+        if (opensInNewPane(event)) openInNewPane(activeChannel);
         else router.navigate(activeChannel, true, false);
         return;
       }
@@ -1593,20 +1525,8 @@ function initHeaderBar() {
   updateThemeToggleText(savedTheme);
 
   themeToggle.addEventListener("click", () => {
-    const currentTheme = root.getAttribute("data-theme");
-    let newTheme;
-
-    switch (currentTheme) {
-      case "system":
-        newTheme = "light";
-        break;
-      case "light":
-        newTheme = "dark";
-        break;
-      default:
-        newTheme = "system";
-    }
-
+    // system → light → dark → system
+    const newTheme = { system: "light", light: "dark" }[root.getAttribute("data-theme")] || "system";
     root.setAttribute("data-theme", newTheme);
     localStorage.setItem("theme", newTheme);
     updateThemeToggleText(newTheme);
@@ -1634,7 +1554,7 @@ function handleGoButtonClick(event = null) {
   }
   input.blur();
   // ⌘/Ctrl+Enter or ⌘/Ctrl-click GO opens beside the focused pane.
-  if (canOpenPanes() && wantsNewPane(event)) {
+  if (opensInNewPane(event)) {
     openInNewPane(slug);
     return;
   }
@@ -1711,33 +1631,10 @@ function initLayoutModeMenu() {
   }
 
   menu.dataset.initialized = "true";
-  LAYOUT_MODES.forEach((mode) => {
+  const addItem = (label, data, action) => {
     const button = document.createElement("button");
     button.type = "button";
-    button.dataset.mode = mode;
-    button.setAttribute("role", "menuitem");
-    const label = document.createElement("span");
-    label.className = "layout-mode-label";
-    label.textContent = mode;
-    button.appendChild(label);
-    button.addEventListener("click", () => {
-      if (mode !== STATE.layoutMode) {
-        setLayoutMode(mode);
-      }
-      closeLayoutModeMenu();
-    });
-    menu.appendChild(button);
-  });
-
-  // Canvas actions, shown while the canvas is the mode (also on right-click).
-  const separator = document.createElement("div");
-  separator.className = "layout-mode-separator";
-  separator.dataset.canvasAction = "true";
-  menu.appendChild(separator);
-  [["tidy up", tidyUpCanvas], ["shuffle", shuffleCanvas]].forEach(([label, action]) => {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.dataset.canvasAction = "true";
+    Object.assign(button.dataset, data);
     button.setAttribute("role", "menuitem");
     const text = document.createElement("span");
     text.className = "layout-mode-label";
@@ -1748,7 +1645,17 @@ function initLayoutModeMenu() {
       closeLayoutModeMenu();
     });
     menu.appendChild(button);
-  });
+  };
+  // setLayoutMode ignores the mode already active.
+  LAYOUT_MODES.forEach((mode) => addItem(mode, { mode }, () => setLayoutMode(mode)));
+
+  // Canvas actions, shown while the canvas is the mode (also on right-click).
+  const separator = document.createElement("div");
+  separator.className = "layout-mode-separator";
+  separator.dataset.canvasAction = "true";
+  menu.appendChild(separator);
+  addItem("tidy up", { canvasAction: "true" }, tidyUpCanvas);
+  addItem("shuffle", { canvasAction: "true" }, shuffleCanvas);
 
   document.addEventListener("click", (event) => {
     if (!event.target.closest("#layout-mode-menu, #tile-button, #more-tile-button")) {
@@ -1799,16 +1706,12 @@ function updateLayoutModeMenu(currentMode) {
   });
 }
 
-function setLayoutMode(mode, options = {}) {
-  const settings = { persist: true, ...options };
-
+function setLayoutMode(mode) {
   if (!LAYOUT_MODES.includes(mode) || mode === STATE.layoutMode) {
     return;
   }
 
-  if (settings.persist) {
-    localStorage.setItem("layoutMode", mode);
-  }
+  localStorage.setItem("layoutMode", mode);
 
   const previousMode = STATE.layoutMode;
 
@@ -1916,60 +1819,25 @@ document.addEventListener("DOMContentLoaded", () => {
   wireDetailPanel(document.getElementById("detail-view"));
 });
 
-// Canvas arrangements: tidy up (grid) and shuffle (scatter).
-function tileBlocks() {
+// Canvas arrangements: tidy up (grid) and shuffle (scatter). Both place every
+// DOM block and remember the spots, so the channel reopens the same way.
+const CANVAS_BLOCK_WIDTH = 200;
+const CANVAS_BLOCK_HEIGHT = 300;
+
+// `place(blocks)` returns one { x, y, rotation } per block.
+function arrangeCanvasBlocks(place) {
   if (STATE.layoutMode === "flow") {
     return;
   }
 
   const blocks = Array.from(document.querySelectorAll(".block"));
-  const blockWidth = 200;
-  const blockHeight = 300;
-  const headerHeight = 0; // used to be 30, seems like not necessary
-
-  // 计算可用空间
-  const availableWidth = window.innerWidth - blockWidth;
-  const availableHeight = window.innerHeight - blockHeight - headerHeight;
-
-  // 根据 blocks 数量动态计算布局
-  const totalBlocks = blocks.length;
-  const aspectRatio = availableWidth / availableHeight;
-
-  // 计算理想的行列数，考虑屏幕比例
-  let columnsCount = Math.ceil(Math.sqrt(totalBlocks * aspectRatio));
-  let rowsCount = Math.ceil(totalBlocks / columnsCount);
-
-  // 计算每个 block 之间的间距（允许重叠）
-  const xSpacing = availableWidth / (columnsCount - 1 || 1);
-  const ySpacing = availableHeight / (rowsCount - 1 || 1);
-
+  const positions = place(blocks);
   blocks.forEach((block, index) => {
-    const row = Math.floor(index / columnsCount);
-    const col = index % columnsCount;
-
-    // 计算基础位置
-    let x = col * xSpacing;
-    let y = headerHeight + row * ySpacing;
-
-    // 添加一点随机偏移，但保持在边界内
-    const maxOffset = Math.min(xSpacing, ySpacing) * 0.2;
-    const randomOffsetX = (Math.random() - 0.5) * maxOffset;
-    const randomOffsetY = (Math.random() - 0.5) * maxOffset;
-
-    // 确保不会超出边界
-    x = Math.max(0, Math.min(availableWidth, x + randomOffsetX));
-    y = Math.max(headerHeight, Math.min(window.innerHeight - blockHeight, y + randomOffsetY));
-
-    block.style.transform = `translate(${x}px, ${y}px) rotate(0deg)`;
-
-    // Update cached position
+    const { x, y, rotation } = positions[index];
+    block.style.transform = `translate(${x}px, ${y}px) rotate(${rotation}deg)`;
     const blockId = block.dataset.blockId;
     if (blockId) {
-      STATE.cachedBlockPositions[blockId] = {
-        x: x,
-        y: y,
-        rotation: 0,
-      };
+      STATE.cachedBlockPositions[blockId] = { x, y, rotation };
     }
   });
 
@@ -1977,41 +1845,39 @@ function tileBlocks() {
   reprioritizeImageQueue();
 }
 
-function shuffleBlocks() {
-  if (STATE.layoutMode === "flow") {
-    return;
-  }
+function tileBlocks() {
+  arrangeCanvasBlocks((blocks) => {
+    const availableWidth = window.innerWidth - CANVAS_BLOCK_WIDTH;
+    const availableHeight = window.innerHeight - CANVAS_BLOCK_HEIGHT;
 
-  const blocks = Array.from(document.querySelectorAll(".block"));
-  const blockWidth = 200;
-  const blockHeight = 300;
-  const headerHeight = 0; // used to be 30, seems like not necessary
+    // A grid shaped like the screen; cells may overlap when blocks are many.
+    const columnsCount = Math.ceil(Math.sqrt(blocks.length * (availableWidth / availableHeight)));
+    const rowsCount = Math.ceil(blocks.length / columnsCount);
+    const xSpacing = availableWidth / (columnsCount - 1 || 1);
+    const ySpacing = availableHeight / (rowsCount - 1 || 1);
+    const maxOffset = Math.min(xSpacing, ySpacing) * 0.2;
 
-  const minX = 0;
-  const minY = 0;
-  const maxX = window.innerWidth - blockWidth;
-  const maxY = window.innerHeight - blockHeight - headerHeight;
-
-  blocks.forEach((block) => {
-    const x = minX + Math.random() * (maxX - minX);
-    const y = minY + Math.random() * (maxY - minY);
-    const rotation = Math.random() * 20 - 10;
-
-    block.style.transform = `translate(${x}px, ${y}px) rotate(${rotation}deg)`;
-
-    // Update cached position
-    const blockId = block.dataset.blockId;
-    if (blockId) {
-      STATE.cachedBlockPositions[blockId] = {
-        x: x,
-        y: y,
-        rotation: rotation,
+    return blocks.map((block, index) => {
+      // A little jitter around each cell, kept inside the screen.
+      const x = (index % columnsCount) * xSpacing + (Math.random() - 0.5) * maxOffset;
+      const y = Math.floor(index / columnsCount) * ySpacing + (Math.random() - 0.5) * maxOffset;
+      return {
+        x: Math.max(0, Math.min(availableWidth, x)),
+        y: Math.max(0, Math.min(availableHeight, y)),
+        rotation: 0,
       };
-    }
+    });
   });
+}
 
-  schedulePositionCacheSave();
-  reprioritizeImageQueue();
+function shuffleBlocks() {
+  arrangeCanvasBlocks((blocks) =>
+    blocks.map(() => ({
+      x: Math.random() * (window.innerWidth - CANVAS_BLOCK_WIDTH),
+      y: Math.random() * (window.innerHeight - CANVAS_BLOCK_HEIGHT),
+      rotation: Math.random() * 20 - 10,
+    })),
+  );
 }
 
 function getFlowGapPixels() {
@@ -2207,34 +2073,30 @@ function buildFlowPattern() {
   };
 }
 
-function createFlowCanvas() {
-  let canvas = document.getElementById("flow-canvas");
-  if (canvas) {
-    return canvas;
-  }
+// The header bar's height (--header-height in theme.css, 35px when unset).
+// Flow mode's canvas sits below it, so screen y and canvas y differ by it.
+let headerHeightPx = null;
 
-  canvas = document.createElement("canvas");
-  canvas.id = "flow-canvas";
-  document.body.appendChild(canvas);
-  return canvas;
+function getHeaderHeight() {
+  if (headerHeightPx == null) {
+    const value = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--header-height"));
+    headerHeightPx = Number.isFinite(value) ? value : 35;
+  }
+  return headerHeightPx;
 }
 
-function removeFlowCanvas() {
-  const canvas = document.getElementById("flow-canvas");
-  if (canvas) {
-    canvas.remove();
-  }
+function getFlowViewportHeight() {
+  return Math.max(1, window.innerHeight - getHeaderHeight());
 }
 
-function createFlowGifLayer() {
-  let layer = document.getElementById("flow-gif-layer");
-  if (layer) {
-    return layer;
+// Flow mode's full-screen layers (the canvas and the GIF overlay).
+function ensureFlowLayer(tagName, id) {
+  let layer = document.getElementById(id);
+  if (!layer) {
+    layer = document.createElement(tagName);
+    layer.id = id;
+    document.body.appendChild(layer);
   }
-
-  layer = document.createElement("div");
-  layer.id = "flow-gif-layer";
-  document.body.appendChild(layer);
   return layer;
 }
 
@@ -2255,12 +2117,6 @@ function clearFlowGifInstances() {
   STATE.flow.gifPool = [];
 }
 
-function removeFlowGifLayer() {
-  const layer = document.getElementById("flow-gif-layer");
-  if (layer) {
-    layer.remove();
-  }
-}
 
 const FLOW_FONT_STACK = 'ui-monospace, Menlo, Monaco, "Cascadia Mono", monospace';
 
@@ -2293,14 +2149,8 @@ function getFlowCanvasTheme() {
 // green open / red private / plain closed. Only the header label differs
 // between in-channel ("Connected Channel") and user-view blocks.
 function getChannelBlockCanvasStyle(block, theme) {
-  const label =
-    block.displayVariant === "user-channel"
-      ? {
-          public: "Open Channel",
-          private: "Private Channel",
-          closed: "Closed Channel",
-        }[block.visibility] || "Channel"
-      : "Connected Channel";
+  const status = getChannelVisibilityStatus(block.visibility);
+  const label = block.displayVariant === "user-channel" ? (status ? `${status} Channel` : "Channel") : "Connected Channel";
 
   switch (block.visibility) {
     case "public":
@@ -2330,7 +2180,7 @@ function resizeFlowCanvas() {
   const canvas = STATE.flow.canvas;
   const dpr = window.devicePixelRatio || 1;
   const width = window.innerWidth;
-  const height = Math.max(1, window.innerHeight - 35);
+  const height = getFlowViewportHeight();
   const deviceWidth = Math.floor(width * dpr);
   const deviceHeight = Math.floor(height * dpr);
 
@@ -2441,7 +2291,7 @@ function flowPlacementDistanceSquared(placement, zoom) {
   const right = left + placement.item.width * zoom;
   const bottom = top + placement.item.height * zoom;
   const viewportWidth = window.innerWidth;
-  const viewportHeight = Math.max(1, window.innerHeight - 35);
+  const viewportHeight = getFlowViewportHeight();
   const deltaX = right < 0 ? -right : left > viewportWidth ? left - viewportWidth : 0;
   const deltaY = bottom < 0 ? -bottom : top > viewportHeight ? top - viewportHeight : 0;
   return deltaX * deltaX + deltaY * deltaY;
@@ -2653,6 +2503,16 @@ function drawFlowChannelBlock(ctx, block, theme, contentX, contentY, contentWidt
   });
 }
 
+// Placeholder while a block's image (or GIF overlay) is still loading.
+function drawFlowLoadingLabel(ctx, theme, contentX, contentY, contentWidth, contentHeight) {
+  ctx.fillStyle = theme.textColor;
+  ctx.globalAlpha = 0.7;
+  ctx.font = `${CONFIG.flowTextFontSize}px ${FLOW_FONT_STACK}`;
+  ctx.textAlign = "center";
+  ctx.fillText("Loading image...", contentX + contentWidth / 2, contentY + Math.max(0, contentHeight / 2 - CONFIG.flowTextFontSize / 2));
+  ctx.globalAlpha = 1;
+}
+
 function drawFlowCanvasBlock(ctx, placement, theme, shadow) {
   const { item, x, y } = placement;
   const block = item.block;
@@ -2707,12 +2567,7 @@ function drawFlowCanvasBlock(ctx, placement, theme, shadow) {
     const gifImage = STATE.flow?.gifVisible?.get(placement.key);
     if (!gifImage?._flowGifFailed) {
       if (!gifImage?._flowGifLoaded) {
-        ctx.fillStyle = theme.textColor;
-        ctx.globalAlpha = 0.7;
-        ctx.font = `${CONFIG.flowTextFontSize}px ${FLOW_FONT_STACK}`;
-        ctx.textAlign = "center";
-        ctx.fillText("Loading image...", contentX + contentWidth / 2, contentY + Math.max(0, contentHeight / 2 - CONFIG.flowTextFontSize / 2));
-        ctx.globalAlpha = 1;
+        drawFlowLoadingLabel(ctx, theme, contentX, contentY, contentWidth, contentHeight);
       }
       ctx.restore();
       return;
@@ -2728,12 +2583,7 @@ function drawFlowCanvasBlock(ctx, placement, theme, shadow) {
       const drawHeight = image.naturalHeight * scale;
       ctx.drawImage(image, contentX + (contentWidth - drawWidth) / 2, contentY + (contentHeight - drawHeight) / 2, drawWidth, drawHeight);
     } else {
-      ctx.fillStyle = theme.textColor;
-      ctx.globalAlpha = 0.7;
-      ctx.font = `${CONFIG.flowTextFontSize}px ${FLOW_FONT_STACK}`;
-      ctx.textAlign = "center";
-      ctx.fillText("Loading image...", contentX + contentWidth / 2, contentY + Math.max(0, contentHeight / 2 - CONFIG.flowTextFontSize / 2));
-      ctx.globalAlpha = 1;
+      drawFlowLoadingLabel(ctx, theme, contentX, contentY, contentWidth, contentHeight);
     }
     ctx.restore();
     return;
@@ -2801,7 +2651,7 @@ function getVisibleFlowPlacements(renderBuffer = CONFIG.flowRenderBuffer, collec
   // user zooms out.
   const zoom = flow.zoom || 1;
   const worldWidth = window.innerWidth / zoom;
-  const worldHeight = Math.max(1, window.innerHeight - 35) / zoom;
+  const worldHeight = getFlowViewportHeight() / zoom;
   const buffer = renderBuffer;
   const viewport = {
     left: -buffer,
@@ -2877,7 +2727,7 @@ function renderFlowCanvasViewport() {
   const selectedMedia = selectFlowMediaPlacements(placements, mediaPlacements, zoom);
   const ctx = flow.ctx;
   const width = window.innerWidth;
-  const height = Math.max(1, window.innerHeight - 35);
+  const height = getFlowViewportHeight();
   const theme = getFlowCanvasTheme();
   const dpr = window.devicePixelRatio || 1;
   // Canvas shadow params live in device space (unaffected by the transform),
@@ -3098,7 +2948,7 @@ function setFlowZoom(newZoom, clientX, clientY) {
   }
 
   const screenX = clientX;
-  const screenY = clientY - 35;
+  const screenY = clientY - getHeaderHeight();
   flow.offsetX += screenX / zoom - screenX / flow.zoom;
   flow.offsetY += screenY / zoom - screenY / flow.zoom;
   flow.zoom = zoom;
@@ -3260,7 +3110,7 @@ function getFlowCanvasBlockAt(clientX, clientY) {
   // Hit regions live in world units; convert the screen point.
   const zoom = STATE.flow.zoom || 1;
   const x = clientX / zoom;
-  const y = (clientY - 35) / zoom;
+  const y = (clientY - getHeaderHeight()) / zoom;
   for (let index = STATE.flow.hitRegions.length - 1; index >= 0; index -= 1) {
     const region = STATE.flow.hitRegions[index];
     if (x >= region.x && x <= region.x + region.width && y >= region.y && y <= region.y + region.height) {
@@ -3339,7 +3189,7 @@ function centerFlowOnNewestBlock(flow) {
 
   const zoom = flow.zoom || 1;
   const worldWidth = window.innerWidth / zoom;
-  const worldHeight = Math.max(1, window.innerHeight - 35) / zoom;
+  const worldHeight = getFlowViewportHeight() / zoom;
   flow.offsetX = worldWidth / 2 - (newestColumn.x + newest.width / 2);
   flow.offsetY = worldHeight / 2 - (newest.y + newest.height / 2);
 }
@@ -3355,8 +3205,8 @@ function enterFlowMode() {
 
   document.body.classList.add("flow-mode");
 
-  const canvas = createFlowCanvas();
-  const gifLayer = createFlowGifLayer();
+  const canvas = ensureFlowLayer("canvas", "flow-canvas");
+  const gifLayer = ensureFlowLayer("div", "flow-gif-layer");
   const savedOffset = loadSavedFlowOffset();
 
   STATE.flow = {
@@ -3425,8 +3275,8 @@ function exitFlowMode(renderBlocksAfter = true) {
   document.removeEventListener("pointerup", endFlowPointerDrag);
   document.removeEventListener("pointercancel", endFlowPointerDrag);
   clearFlowGifInstances();
-  removeFlowGifLayer();
-  removeFlowCanvas();
+  document.getElementById("flow-gif-layer")?.remove();
+  document.getElementById("flow-canvas")?.remove();
   STATE.flow = null;
   document.body.classList.remove("flow-mode", "flow-dragging");
 
@@ -3511,46 +3361,20 @@ moreTileButton.addEventListener("click", () => {
   moreMenu.classList.remove("show");
 });
 
+// The theme toggle's handler relabels this button too.
 moreThemeButton.addEventListener("click", () => {
   document.getElementById("theme-toggle").click();
-  moreThemeButton.textContent = document.getElementById("theme-toggle").textContent;
 });
-
-const savedTheme = localStorage.getItem("theme") || "system";
-moreThemeButton.textContent = savedTheme;
 
 // Function to update theme colors for browsers and PWAs status bars and title bars
 function updatePWAThemeColors(theme) {
-  const root = document.documentElement;
-  let themeColorValue;
+  const isDark = theme === "dark" || (theme === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
 
-  // Get the current effective theme
-  if (theme === "system") {
-    // Check if system is in dark mode
-    const isDarkMode = window.matchMedia("(prefers-color-scheme: dark)").matches;
-    themeColorValue = isDarkMode ? "#1A1A1A" : "#f0f0f0";
-  } else if (theme === "dark") {
-    themeColorValue = "#1A1A1A"; // Dark theme header color
-  } else {
-    themeColorValue = "#f0f0f0"; // Light theme header color
-  }
+  // Header color in the theme-color meta tag (Chrome, Firefox, and others)
+  document.getElementById("theme-color-meta")?.setAttribute("content", isDark ? "#1A1A1A" : "#f0f0f0");
 
-  // Update the theme-color meta tag (works for Chrome, Firefox, and other browsers)
-  const themeColorMeta = document.getElementById("theme-color-meta");
-  if (themeColorMeta) {
-    themeColorMeta.setAttribute("content", themeColorValue);
-  }
-
-  // Update the iOS status bar style (for both Safari mobile browser and PWA mode)
-  const iosStatusBarMeta = document.getElementById("ios-status-bar-meta");
-  if (iosStatusBarMeta) {
-    // For dark theme use black-translucent, for light use default
-    if (theme === "dark" || (theme === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches)) {
-      iosStatusBarMeta.setAttribute("content", "black-translucent");
-    } else {
-      iosStatusBarMeta.setAttribute("content", "default");
-    }
-  }
+  // iOS status bar style (Safari and PWA mode)
+  document.getElementById("ios-status-bar-meta")?.setAttribute("content", isDark ? "black-translucent" : "default");
 
   // Force a refresh for Safari on iOS in some cases
   // This helps ensure the color changes apply immediately in regular browser mode
