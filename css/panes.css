@@ -4,18 +4,12 @@
    frame, header and drag-and-drop feedback. */
 
 /* Drag-and-drop feedback uses the theme's pure black/white focus colour (as
-   selection does) rather than an accent, to match the monochrome UI.
-   --pane-drop-ink is its inverse, for text drawn on it. */
-:root { --pane-drop-ink: #fff; }
-:root[data-theme="dark"] { --pane-drop-ink: #000; }
-
-@media (prefers-color-scheme: dark) {
-  :root[data-theme="system"] { --pane-drop-ink: #000; }
-}
+   selection does) rather than an accent, to match the monochrome UI;
+   --focus-ink is its inverse, for text drawn on it. */
 
 #pane-workspace {
   position: fixed;
-  inset: 35px 0 0;
+  inset: var(--header-height) 0 0;
   display: flex;
   padding: 6px;
   background: transparent;
@@ -76,7 +70,7 @@ body.pane-resizing .pane-body { pointer-events: none; }
   overflow: hidden;
   background: transparent;
   border: 2px solid var(--internal-border);
-  box-shadow: 3px 3px 5px rgba(0, 0, 0, 0.3);
+  box-shadow: var(--shadow-strong);
   transition: border-color 120ms ease, opacity 120ms ease;
 }
 
@@ -134,7 +128,10 @@ body.pane-moving * {
   cursor: move !important;
 }
 
-.pane-header button {
+/* Buttons in pane headers and bodies: the top bar's bordered 24px buttons. */
+.pane-header button,
+.pane-body button,
+.pane-picker-form button {
   height: 24px;
   padding: 0 5px;
   display: inline-flex;
@@ -142,7 +139,7 @@ body.pane-moving * {
   justify-content: center;
   color: var(--text-color);
   background: var(--button-bg);
-  border: 1px solid var(--block-border);
+  border: 1px solid var(--control-border);
   border-radius: 0;
   font: inherit;
   font-size: 14px;
@@ -150,7 +147,8 @@ body.pane-moving * {
   cursor: pointer;
 }
 
-.pane-header button:hover:not(:disabled) {
+.pane-header button:hover:not(:disabled),
+.pane-body button:hover:not(:disabled) {
   background: var(--button-hover);
 }
 
@@ -271,6 +269,8 @@ body.pane-moving * {
   overflow: auto;
   outline: none;
   overscroll-behavior: contain;
+  /* Narrow panes hide table columns (see the @container rules below). */
+  container-type: inline-size;
 }
 
 .pane-items {
@@ -340,10 +340,6 @@ body.pane-dragging * {
 
 /* Narrow panes drop the least useful columns so the title keeps its room
    (columns: 1 thumb, 2 title, 3 type, 4 added, 5 updated, 6 added by, 7 comments). */
-.pane-body {
-  container-type: inline-size;
-}
-
 @container (max-width: 900px) {
   .pane .file-table :is(th, td):is(:nth-child(5), :nth-child(7)) { display: none; }
 }
@@ -566,23 +562,7 @@ body.pane-dragging * {
 
 .pane-body button,
 .pane-picker-form button {
-  height: 24px;
   padding: 0 8px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--text-color);
-  background: var(--button-bg);
-  border: 1px solid var(--block-border);
-  border-radius: 0;
-  font: inherit;
-  font-size: 14px;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.pane-body button:hover:not(:disabled) {
-  background: var(--button-hover);
 }
 
 .pane-body .file-table th button {
@@ -621,7 +601,7 @@ body.pane-dragging * {
   padding: 0 5px;
   color: var(--text-color);
   background: var(--block-bg);
-  border: 1px solid var(--block-border);
+  border: 1px solid var(--control-border);
   border-right: none;
   border-radius: 0;
   font: inherit;
@@ -651,16 +631,7 @@ body.pane-dragging * {
   overflow-y: auto;
   overscroll-behavior: contain;
   background: var(--detail-bg);
-  border: 1px solid var(--block-border);
-}
-
-/* Same as the channel dropdown's group headers. */
-.pane-picker-heading {
-  padding: 5px 8px;
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  border-bottom: 1px solid var(--internal-border);
+  border: 1px solid var(--control-border);
 }
 
 /* Same as the top bar's channel dropdown rows. */
@@ -691,11 +662,9 @@ body.pane-dragging * {
   opacity: 0.5;
 }
 
+/* Base look shared with .channel-dropdown-header (components.css). */
 .pane-picker-heading {
-  position: sticky;
-  top: 0;
   z-index: 1;
-  background: var(--detail-bg);
   display: flex;
   justify-content: space-between;
   gap: 10px;
@@ -770,7 +739,7 @@ body.pane-dragging * {
   max-width: 280px;
   padding: 3px 7px;
   overflow: hidden;
-  color: var(--pane-drop-ink);
+  color: var(--focus-ink);
   background: var(--focus-color);
   font-size: 11px;
   text-overflow: ellipsis;
@@ -819,11 +788,6 @@ body.pane-dragging * {
 .pane-channel-dropdown {
   position: fixed;
   z-index: 10006;
-  max-height: min(420px, 65vh);
-  overflow-y: auto;
-  background-color: var(--detail-bg);
-  border: 1px solid var(--block-border);
-  box-shadow: 3px 3px 6px rgba(0, 0, 0, 0.25);
 }
 
 /* Menus, dialogs, sync chip ------------------------------------------------- */
@@ -837,7 +801,7 @@ body.pane-dragging * {
   flex-direction: column;
   background: var(--header-bg);
   border: 1px solid var(--header-border);
-  box-shadow: 3px 3px 6px rgba(0, 0, 0, 0.25);
+  box-shadow: var(--shadow);
   font-size: 14px;
 }
 
@@ -961,7 +925,7 @@ body.pane-dragging * {
 .pane-dialog .pane-danger:not(:disabled) {
   color: #fff;
   background: var(--vis-private-color);
-  border-color: var(--vis-private-color);
+  border-color: var(--filled-control-border, var(--vis-private-color));
 }
 
 .pane-dialog button:disabled {
@@ -1039,7 +1003,7 @@ body.pane-dragging * {
     overflow: hidden;
     color: var(--text-color);
     background: var(--button-bg);
-    border: 1px solid var(--block-border);
+    border: 1px solid var(--control-border);
     border-radius: 0;
     font: inherit;
     font-size: 14px;
@@ -1095,20 +1059,6 @@ body.pane-dragging * {
     padding: 7px;
   }
 }
-
-/* Light theme: softer borders, as in the top bar and File toolbar. */
-:root:not([data-theme="dark"]):not([data-theme="system"])
-  :is(.pane-header button:not(.pane-title), .pane-body button, .pane-picker-input, .pane-picker-section, .pane-tab) {
-  border-color: var(--internal-border);
-}
-
-@media (prefers-color-scheme: light) {
-  :root[data-theme="system"]
-    :is(.pane-header button:not(.pane-title), .pane-body button, .pane-picker-input, .pane-picker-section, .pane-tab) {
-    border-color: var(--internal-border);
-  }
-}
-
 
 /* A pane that just opened (or was jumped to) blinks its border once so the
    eye finds it. */

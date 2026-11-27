@@ -1,4 +1,21 @@
+/* Design tokens. Light values live on :root; the dark values are defined twice
+   (system theme under a dark colour scheme, and the explicit dark theme)
+   because plain CSS can't share one declaration block between a media query
+   and an attribute selector. Keep the two dark blocks identical, and define
+   every token in all three blocks. */
+
 :root {
+  /* Theme-independent */
+  --header-height: 35px;
+  --font-mono:
+    ui-monospace, Menlo, Monaco, "Cascadia Mono", "Segoe UI Mono",
+    "Roboto Mono", "Oxygen Mono", "Ubuntu Mono", "Source Code Pro",
+    "Fira Mono", "Droid Sans Mono", "Consolas", "Courier New", monospace;
+  /* Menus, dropdowns and popovers */
+  --shadow: 3px 3px 6px rgba(0, 0, 0, 0.25);
+  /* Blocks, cards and panes */
+  --shadow-strong: 3px 3px 5px rgba(0, 0, 0, 0.3);
+
   --bg-color: #f0f0f0;
   --text-color: #333;
   --block-bg: #fff;
@@ -6,6 +23,13 @@
   --header-bg: #f0f0f0;
   --header-border: #333333;
   --internal-border: #c4c4c4;
+  /* Borders of buttons, inputs and other small controls: soft in light mode,
+     the block border in dark mode. */
+  --control-border: var(--internal-border);
+  /* Border of controls filled with a solid colour (primary / danger
+     buttons). Light mode keeps the soft control border; dark mode leaves it
+     unset (initial), so they fall back to their fill colour. */
+  --filled-control-border: var(--internal-border);
   --button-bg: #ddd;
   --button-hover: #ccc;
   --detail-bg: #fff;
@@ -24,19 +48,24 @@
   --vis-private-color: #c32222;
   --vis-closed-color: #333;
   --focus-color: #000;
+  /* Inverse of --focus-color, for text drawn on it (drag badges). */
+  --focus-ink: #fff;
+  /* Behind images in blocks while they load / where they are transparent. */
+  --image-bg: #eee;
+  --quote-border: #3338;
 }
 
-/* Dark tokens appear twice (system dark and explicit dark): plain CSS can't
-   share one set between a media query and a selector. Keep them identical. */
 @media (prefers-color-scheme: dark) {
   :root[data-theme="system"] {
-    --bg-color: #111111;
+    --bg-color: #111;
     --text-color: #f0f0f0;
     --block-bg: #2a2a2a;
     --block-border: #555;
     --header-bg: #1a1a1a;
     --header-border: #444;
     --internal-border: #444;
+    --control-border: var(--block-border);
+    --filled-control-border: initial;
     --button-bg: #333;
     --button-hover: #444;
     --detail-bg: #1a1a1a;
@@ -55,17 +84,22 @@
     --vis-private-color: #ff7066;
     --vis-closed-color: #f0f0f0;
     --focus-color: #fff;
+    --focus-ink: #000;
+    --image-bg: #333;
+    --quote-border: #f0f0f088;
   }
 }
 
 :root[data-theme="dark"] {
-  --bg-color: #111111;
+  --bg-color: #111;
   --text-color: #f0f0f0;
   --block-bg: #2a2a2a;
   --block-border: #555;
   --header-bg: #1a1a1a;
   --header-border: #444;
   --internal-border: #444;
+  --control-border: var(--block-border);
+  --filled-control-border: initial;
   --button-bg: #333;
   --button-hover: #444;
   --detail-bg: #1a1a1a;
@@ -84,4 +118,7 @@
   --vis-private-color: #ff7066;
   --vis-closed-color: #f0f0f0;
   --focus-color: #fff;
+  --focus-ink: #000;
+  --image-bg: #333;
+  --quote-border: #f0f0f088;
 }
