@@ -21,10 +21,12 @@ class ArenaDB {
       request.onsuccess = () => {
         clearTimeout(timer);
         this.db = request.result;
-        // A newer version opening in another tab: let it upgrade.
+        // A newer version opening in another tab: let it upgrade (the next
+        // call here opens the database again).
         this.db.onversionchange = () => {
           this.db.close();
           this.db = null;
+          this.ready = null;
         };
         resolve();
       };
@@ -32,12 +34,12 @@ class ArenaDB {
       request.onupgradeneeded = (event) => {
         const db = event.target.result;
         const tx = event.target.transaction;
-        
+
         if (!db.objectStoreNames.contains('channels')) {
           const channelStore = db.createObjectStore('channels', { keyPath: 'slug' });
           channelStore.createIndex('timestamp', 'timestamp', { unique: false });
         }
-        
+
         if (!db.objectStoreNames.contains('history')) {
           const historyStore = db.createObjectStore('history', { keyPath: 'id', autoIncrement: true });
           historyStore.createIndex('timestamp', 'timestamp', { unique: false });
@@ -57,54 +59,50 @@ class ArenaDB {
     });
   }
 
-  async saveChannel(slug, data) {
+  // Run `work(tx)` in one transaction and resolve once it commits, with what
+  // `work` returned (a function is called then, to read request results).
+  async run(stores, mode, work) {
+    if (!this.ready) this.ready = this.initDB();
     await this.ready;
     return new Promise((resolve, reject) => {
-      const tx = this.db.transaction('channels', 'readwrite');
-      const store = tx.objectStore('channels');
-      
+      const tx = this.db.transaction(stores, mode);
+      const result = work(tx);
+      tx.oncomplete = () => resolve(typeof result === 'function' ? result() : result);
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error);
+    });
+  }
+
+  saveChannel(slug, data) {
+    return this.run('channels', 'readwrite', (tx) => {
       // DOM order captures the current stacking order, but is empty or
       // partial in flow mode / during progressive loads. Fall back to the
       // in-memory order for any blocks not currently rendered so the saved
       // order never loses entries.
-      const domOrder = Array.from(document.querySelectorAll('.block:not([data-flow-instance])')).map(el => el.dataset.blockId);
+      const domOrder = Array.from(document.querySelectorAll('.block')).map(el => el.dataset.blockId);
       const seen = new Set(domOrder.map(String));
       const rest = (STATE.cachedBlockOrder || [])
         .map(String)
         .filter(id => !seen.has(id));
-      const order = [...domOrder, ...rest];
-  
-      const state = {
+
+      tx.objectStore('channels').put({
         slug,
         data,
         cacheVersion: CONFIG.cacheSchemaVersion,
         positions: STATE.cachedBlockPositions,
-        order: order,
+        order: [...domOrder, ...rest],
         timestamp: Date.now()
-      };
-  
-      const request = store.put(state);
-      request.onsuccess = () => resolve();
-      request.onerror = () => reject(request.error);
+      });
     });
   }
 
-  async getChannel(slug) {
-    await this.ready;
-    return new Promise((resolve, reject) => {
-      const tx = this.db.transaction('channels', 'readonly');
-      const store = tx.objectStore('channels');
-      const request = store.get(slug);
-      
-      request.onsuccess = () => {
+  getChannel(slug) {
+    return this.run('channels', 'readonly', (tx) => {
+      const request = tx.objectStore('channels').get(slug);
+      return () => {
         const result = request.result;
-        if (result && result.cacheVersion !== CONFIG.cacheSchemaVersion) {
-          resolve(null);
-          return;
-        }
-        resolve(result);
+        return result && result.cacheVersion !== CONFIG.cacheSchemaVersion ? null : result;
       };
-      request.onerror = () => reject(request.error);
     });
   }
 
@@ -113,9 +111,7 @@ class ArenaDB {
       return;
     }
 
-    await this.ready;
-    return new Promise((resolve, reject) => {
-      const tx = this.db.transaction('flowMeasurements', 'readwrite');
+    return this.run('flowMeasurements', 'readwrite', (tx) => {
       tx.objectStore('flowMeasurements').put({
         blockId: String(blockId),
         sourceUrl,
@@ -123,10 +119,6 @@ class ArenaDB {
         height,
         timestamp: Date.now()
       });
-
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-      tx.onabort = () => reject(tx.error);
     });
   }
 
@@ -136,9 +128,7 @@ class ArenaDB {
       return {};
     }
 
-    await this.ready;
-    return new Promise((resolve, reject) => {
-      const tx = this.db.transaction('flowMeasurements', 'readonly');
+    return this.run('flowMeasurements', 'readonly', (tx) => {
       const store = tx.objectStore('flowMeasurements');
       const measurements = {};
       const cutoff = Date.now() - maxAge;
@@ -152,19 +142,13 @@ class ArenaDB {
           }
         };
       });
-
-      tx.oncomplete = () => resolve(measurements);
-      tx.onerror = () => reject(tx.error);
-      tx.onabort = () => reject(tx.error);
+      return measurements;
     });
   }
 
-  async addToHistory(slug, title, channel = null) {
-    await this.ready;
-    return new Promise((resolve, reject) => {
-      const tx = this.db.transaction('history', 'readwrite');
-      const store = tx.objectStore('history');
-      const request = store.add({
+  addToHistory(slug, title, channel = null) {
+    return this.run('history', 'readwrite', (tx) => {
+      tx.objectStore('history').add({
         slug,
         title,
         visibility: channel?.visibility || null,
@@ -173,19 +157,13 @@ class ArenaDB {
         updatedAt: channel?.updatedAt || null,
         timestamp: Date.now()
       });
-      
-      request.onsuccess = () => resolve();
-      request.onerror = () => reject(request.error);
     });
   }
 
-  async getHistory(limit = 50) {
-    await this.ready;
-    return new Promise((resolve, reject) => {
-      const tx = this.db.transaction('history', 'readonly');
-      const store = tx.objectStore('history');
-      const index = store.index('timestamp');
-      const request = index.openCursor(null, 'prev');
+  // Newest first, one entry per slug.
+  getHistory(limit = 50) {
+    return this.run('history', 'readonly', (tx) => {
+      const request = tx.objectStore('history').index('timestamp').openCursor(null, 'prev');
       const history = [];
       const seenSlugs = new Set();
 
@@ -197,99 +175,52 @@ class ArenaDB {
             history.push(cursor.value);
           }
           cursor.continue();
-        } else {
-          resolve(history);
         }
       };
-
-      request.onerror = () => reject(request.error);
+      return history;
     });
   }
 
   // Drop one channel's cached contents (after it was edited elsewhere).
-  async deleteChannel(slug) {
-    await this.ready;
-    return new Promise((resolve, reject) => {
-      const tx = this.db.transaction('channels', 'readwrite');
+  deleteChannel(slug) {
+    return this.run('channels', 'readwrite', (tx) => {
       tx.objectStore('channels').delete(slug);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
     });
   }
 
-  async clearChannels() {
-    await this.ready;
-    return new Promise((resolve, reject) => {
-      const stores = ['channels'];
-      if (this.db.objectStoreNames.contains('flowMeasurements')) {
-        stores.push('flowMeasurements');
-      }
-      const tx = this.db.transaction(stores, 'readwrite');
+  clearChannels() {
+    const stores = ['channels', 'flowMeasurements'];
+    return this.run(stores, 'readwrite', (tx) => {
       stores.forEach((name) => tx.objectStore(name).clear());
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-      tx.onabort = () => reject(tx.error);
     });
   }
 
-  async clearOldCache(maxAge = CONFIG.cacheMaxAge) {
-    await this.ready;
-    const stores = ['channels', 'history'];
-    if (this.db.objectStoreNames.contains('flowMeasurements')) {
-      stores.push('flowMeasurements');
-    }
-    const tx = this.db.transaction(stores, 'readwrite');
-    const channelStore = tx.objectStore('channels');
-    const historyStore = tx.objectStore('history');
+  clearOldCache(maxAge = CONFIG.cacheMaxAge) {
     const now = Date.now();
-    // Surf history powers "recently surfed", so it outlives block caches.
-    const historyMaxAge = CONFIG.historyMaxAge || maxAge;
+    const maxAges = {
+      channels: maxAge,
+      // Surf history powers "recently surfed", so it outlives block caches.
+      history: CONFIG.historyMaxAge || maxAge,
+      flowMeasurements: CONFIG.flowMeasurementMaxAge || maxAge
+    };
+    const stores = Object.keys(maxAges);
 
-    return new Promise((resolve, reject) => {
-      const request = channelStore.index('timestamp').openCursor();
-
-      request.onsuccess = (event) => {
-        const cursor = event.target.result;
-        if (cursor) {
-          if (now - cursor.value.timestamp > maxAge) {
-            cursor.delete();
-          }
-          cursor.continue();
-        }
-      };
-
-      const historyRequest = historyStore.index('timestamp').openCursor();
-
-      historyRequest.onsuccess = (event) => {
-        const cursor = event.target.result;
-        if (cursor) {
-          if (now - cursor.value.timestamp > historyMaxAge) {
-            cursor.delete();
-          }
-          cursor.continue();
-        }
-      };
-
-      if (stores.includes('flowMeasurements')) {
-        const measurementMaxAge = CONFIG.flowMeasurementMaxAge || maxAge;
-        const measurementRequest = tx.objectStore('flowMeasurements').index('timestamp').openCursor();
-        measurementRequest.onsuccess = (event) => {
+    return this.run(stores, 'readwrite', (tx) => {
+      stores.forEach((name) => {
+        // Only walk the expired entries.
+        const expired = IDBKeyRange.upperBound(now - maxAges[name], true);
+        const request = tx.objectStore(name).index('timestamp').openCursor(expired);
+        request.onsuccess = (event) => {
           const cursor = event.target.result;
           if (cursor) {
-            if (now - cursor.value.timestamp > measurementMaxAge) {
-              cursor.delete();
-            }
+            cursor.delete();
             cursor.continue();
           }
         };
-      }
-
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-      tx.onabort = () => reject(tx.error);
+      });
     });
   }
 }
 
 // Global database instance
-const arenaDB = new ArenaDB(); 
+const arenaDB = new ArenaDB();

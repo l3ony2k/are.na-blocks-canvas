@@ -11,6 +11,23 @@ const arenaAPI = (() => {
     return headers;
   }
 
+  const delay = ms => new Promise(resolve => setTimeout(resolve, Math.max(0, ms)));
+
+  // The Error for a failed response, carrying `status` and the API's own
+  // explanation when it sent one (writes prefer `details.message`).
+  async function apiError(response, preferDetails = false) {
+    let details = '';
+    try {
+      const errorBody = await response.json();
+      details = (preferDetails && errorBody.details?.message) || errorBody.error || errorBody.message || JSON.stringify(errorBody);
+    } catch (error) {
+      details = response.statusText;
+    }
+    const error = new Error(`Are.na API ${response.status}${details ? `: ${details}` : ''}`);
+    error.status = response.status;
+    return error;
+  }
+
   // Reads (GET) time out and retry: network errors, timeouts, 429 and
   // 502/503/504 are tried up to READ_RETRIES more times with backoff (a 429
   // waits as long as Retry-After says, capped). Errors carry `status`, or
@@ -55,21 +72,7 @@ const arenaAPI = (() => {
         continue;
       }
 
-      if (!response.ok) {
-        let details = '';
-
-        try {
-          const errorBody = await response.json();
-          details = errorBody.error || errorBody.message || JSON.stringify(errorBody);
-        } catch (error) {
-          details = response.statusText;
-        }
-
-        const detailSuffix = details ? `: ${details}` : '';
-        const error = new Error(`Are.na API ${response.status}${detailSuffix}`);
-        error.status = response.status;
-        throw error;
-      }
+      if (!response.ok) throw await apiError(response);
 
       return response.json();
     }
@@ -115,8 +118,6 @@ const arenaAPI = (() => {
     writeQueue.listeners.add(listener);
     return () => writeQueue.listeners.delete(listener);
   }
-
-  const delay = ms => new Promise(resolve => setTimeout(resolve, Math.max(0, ms)));
 
   function readRateLimit(response) {
     const bucket = response.headers.get('X-RateLimit-Bucket') || '';
@@ -170,10 +171,10 @@ const arenaAPI = (() => {
           notifyWriteQueue();
           continue;
         }
-        if (response.status === 429) {
-          // Out of retries: the bucket is still empty, so hold the next job.
-          writeQueue.pausedUntil = pauseUntilFromLimit(limit, 30000);
-        } else if (limit.bucket.startsWith('write') && Number.isFinite(limit.remaining) && limit.remaining <= 1) {
+        // Out of 429 retries (the bucket is still empty) or nearly out of
+        // write budget: hold the next job.
+        if (response.status === 429 ||
+          (limit.bucket.startsWith('write') && Number.isFinite(limit.remaining) && limit.remaining <= 1)) {
           writeQueue.pausedUntil = pauseUntilFromLimit(limit, 30000);
         }
         job.resolve(response);
@@ -193,18 +194,7 @@ const arenaAPI = (() => {
       notifyWriteQueue();
       runWriteQueue();
     }).then(async response => {
-      if (!response.ok) {
-        let details = '';
-        try {
-          const errorBody = await response.json();
-          details = errorBody.details?.message || errorBody.error || errorBody.message || JSON.stringify(errorBody);
-        } catch (error) {
-          details = response.statusText;
-        }
-        const error = new Error(`Are.na API ${response.status}${details ? `: ${details}` : ''}`);
-        error.status = response.status;
-        throw error;
-      }
+      if (!response.ok) throw await apiError(response, true);
       if (response.status === 204) return null;
       const text = await response.text();
       return text ? JSON.parse(text) : null;
@@ -399,20 +389,14 @@ const arenaAPI = (() => {
     };
   }
 
-  async function getChannel(id) {
-    const data = await requestJson(`/channels/${encodeURIComponent(id)}`);
-    return normalizeArenaItem(data);
+  // GET `path` with query params (in the given order).
+  function getJson(path, params) {
+    return requestJson(`${path}?${new URLSearchParams(params)}`);
   }
 
-  async function getChannelContentsPage(id, page = 1, per = 100, sort = 'position_asc') {
-    const params = new URLSearchParams({
-      page: String(page),
-      per: String(per),
-      sort
-    });
-
-    const response = await requestJson(`/channels/${encodeURIComponent(id)}/contents?${params.toString()}`);
-
+  // One page of a list endpoint, normalized.
+  async function getPagedList(path, page, per, params = {}) {
+    const response = await getJson(path, { page, per, ...params });
     return {
       data: Array.isArray(response.data) ? response.data.map(normalizeArenaItem) : [],
       meta: response.meta || {
@@ -425,23 +409,32 @@ const arenaAPI = (() => {
     };
   }
 
+  async function getChannel(id) {
+    const data = await requestJson(`/channels/${encodeURIComponent(id)}`);
+    return normalizeArenaItem(data);
+  }
+
+  function getChannelContentsPage(id, page = 1, per = 100, sort = 'position_asc') {
+    return getPagedList(`/channels/${encodeURIComponent(id)}/contents`, page, per, { sort });
+  }
+
   async function getAllChannelContents(id, options = {}) {
     const per = options.per || 100;
     const sort = options.sort || 'position_asc';
     const onPageLoaded = options.onPageLoaded;
 
     const firstPage = await getChannelContentsPage(id, 1, per, sort);
-    const pages = [firstPage];
-    let loaded = firstPage.data.length;
-
-    if (onPageLoaded) {
-      onPageLoaded({
-        page: 1,
-        loaded,
-        pageCount: firstPage.data.length,
-        total: firstPage.meta.total_count
-      });
-    }
+    // Indexed by page number, so pages stay in order however they arrive.
+    const pages = [];
+    let loaded = 0;
+    const addPage = (page, result) => {
+      pages[page - 1] = result;
+      loaded += result.data.length;
+      if (onPageLoaded) {
+        onPageLoaded({ page, loaded, pageCount: result.data.length, total: firstPage.meta.total_count });
+      }
+    };
+    addPage(1, firstPage);
 
     // At most a few pages at a time: firing them all at once (20 for a
     // 2,000-block channel) runs into the rate limit and leaves gaps.
@@ -454,12 +447,7 @@ const arenaAPI = (() => {
       while (cursor < remaining.length) {
         const page = remaining[cursor++];
         try {
-          const result = await getChannelContentsPage(id, page, per, sort);
-          pages[page - 1] = result;
-          loaded += result.data.length;
-          if (onPageLoaded) {
-            onPageLoaded({ page, loaded, pageCount: result.data.length, total: firstPage.meta.total_count });
-          }
+          addPage(page, await getChannelContentsPage(id, page, per, sort));
         } catch (error) {
           pageErrors.push(error);
         }
@@ -467,12 +455,8 @@ const arenaAPI = (() => {
     };
     await Promise.all(Array.from({ length: Math.min(PAGE_CONCURRENCY, remaining.length) }, worker));
 
-    const orderedPages = pages.filter(Boolean).sort((left, right) => {
-      return left.meta.current_page - right.meta.current_page;
-    });
-
     return {
-      data: orderedPages.flatMap(page => page.data),
+      data: pages.filter(Boolean).flatMap(page => page.data),
       meta: firstPage.meta,
       pageErrors
     };
@@ -480,7 +464,7 @@ const arenaAPI = (() => {
 
   async function getChannelFollowerCount(id) {
     const response = await Promise.race([
-      requestJson(`/channels/${encodeURIComponent(id)}/followers?per=1&page=1`),
+      getJson(`/channels/${encodeURIComponent(id)}/followers`, { per: 1, page: 1 }),
       new Promise((_, reject) => {
         setTimeout(() => reject(new Error('Follower request timed out')), 6000);
       })
@@ -499,46 +483,22 @@ const arenaAPI = (() => {
     };
   }
 
-  function normalizePagedList(response, page, per) {
-    return {
-      data: Array.isArray(response.data) ? response.data.map(normalizeArenaItem) : [],
-      meta: response.meta || {
-        current_page: page,
-        per_page: per,
-        total_pages: 1,
-        total_count: 0,
-        has_more_pages: false
-      }
-    };
-  }
-
   // Channels created by a user; when authenticated as that user this
   // includes private channels. Asks for the most recently updated first
   // (updated_at_desc), so the first page holds the channels in use now.
   async function getUserChannelsPage(userId, page = 1, per = 100) {
-    const params = new URLSearchParams({
-      page: String(page),
-      per: String(per),
+    const result = await getPagedList(`/users/${encodeURIComponent(userId)}/contents`, page, per, {
       type: 'Channel',
-      // Newest first, so page 1 holds the most recently updated channels.
       sort: 'updated_at_desc'
     });
-    const response = await requestJson(`/users/${encodeURIComponent(userId)}/contents?${params.toString()}`);
-    const result = normalizePagedList(response, page, per);
     result.data.sort((left, right) => String(right.updatedAt || '').localeCompare(String(left.updatedAt || '')));
     return result;
   }
 
   // Channels a user follows. The API can only sort by follow date, so
   // callers re-sort by channel update time client-side.
-  async function getUserFollowingChannelsPage(userId, page = 1, per = 100) {
-    const params = new URLSearchParams({
-      page: String(page),
-      per: String(per),
-      type: 'Channel'
-    });
-    const response = await requestJson(`/users/${encodeURIComponent(userId)}/following?${params.toString()}`);
-    return normalizePagedList(response, page, per);
+  function getUserFollowingChannelsPage(userId, page = 1, per = 100) {
+    return getPagedList(`/users/${encodeURIComponent(userId)}/following`, page, per, { type: 'Channel' });
   }
 
   async function getUserProfile(userId) {
@@ -562,7 +522,7 @@ const arenaAPI = (() => {
   // The authenticated user's activity feed; returns canvas-renderable
   // items extracted from feed activities, newest first.
   async function getFeedItems(limit = 100) {
-    const response = await requestJson(`/me/feed?limit=${Math.min(100, limit)}`);
+    const response = await getJson('/me/feed', { limit: Math.min(100, limit) });
     const activities = Array.isArray(response.data) ? response.data : [];
     const renderable = new Set(['Text', 'Image', 'Link', 'Attachment', 'Embed', 'Channel']);
     const seen = new Set();
@@ -584,34 +544,16 @@ const arenaAPI = (() => {
     return items;
   }
 
-  // Channels a block appears in (its connections).
-  async function getBlockConnectionsPage(blockId, page = 1, per = 24) {
-    const params = new URLSearchParams({
-      page: String(page),
-      per: String(per),
-      sort: 'created_at_desc'
-    });
-    const response = await requestJson(`/blocks/${encodeURIComponent(blockId)}/connections?${params.toString()}`);
-    return normalizePagedList(response, page, per);
+  // Channels a block (`blocks`) or a channel (`channels`) appears in.
+  function getConnectionsPage(collection, id, page = 1, per = 24) {
+    return getPagedList(`/${collection}/${encodeURIComponent(id)}/connections`, page, per, { sort: 'created_at_desc' });
   }
 
-  // Channels a channel appears in.
-  async function getChannelConnectionsPage(id, page = 1, per = 24) {
-    const params = new URLSearchParams({
-      page: String(page),
-      per: String(per),
-      sort: 'created_at_desc'
-    });
-    const response = await requestJson(`/channels/${encodeURIComponent(id)}/connections?${params.toString()}`);
-    return normalizePagedList(response, page, per);
-  }
+  const getBlockConnectionsPage = (blockId, page, per) => getConnectionsPage('blocks', blockId, page, per);
+  const getChannelConnectionsPage = (id, page, per) => getConnectionsPage('channels', id, page, per);
 
   async function getBlockCommentsPage(blockId, page = 1, per = 24) {
-    const params = new URLSearchParams({
-      page: String(page),
-      per: String(per)
-    });
-    const response = await requestJson(`/blocks/${encodeURIComponent(blockId)}/comments?${params.toString()}`);
+    const response = await getJson(`/blocks/${encodeURIComponent(blockId)}/comments`, { page, per });
     return {
       data: (Array.isArray(response.data) ? response.data : []).map(comment => ({
         id: comment.id,
@@ -624,17 +566,18 @@ const arenaAPI = (() => {
     };
   }
 
+  // A channel to connect into; `position` (1-indexed, higher = nearer the
+  // top) inserts at an exact spot.
+  function channelTarget(channelId, position) {
+    return Number.isInteger(position) && position > 0 ? { id: channelId, position } : { id: channelId };
+  }
+
   // Connect a block or channel to a target channel. Requires a write-scope token.
-  // `position` (1-indexed, higher = nearer the top) inserts at an exact spot.
   async function createConnection(connectableId, channelId, connectableType = 'Block', options = {}) {
-    const target = { id: channelId };
-    if (Number.isInteger(options.position) && options.position > 0) {
-      target.position = options.position;
-    }
     const response = await writeJson('/connections', jsonBody('POST', {
       connectable_type: connectableType,
       connectable_id: connectableId,
-      channels: [target]
+      channels: [channelTarget(channelId, options.position)]
     }));
     const connection = Array.isArray(response?.data) ? response.data[0] : response?.data || response;
     return {
@@ -660,11 +603,7 @@ const arenaAPI = (() => {
 
   // Create a block from a URL or text and connect it to one channel.
   async function createBlock(value, channelId, options = {}) {
-    const target = { id: channelId };
-    if (Number.isInteger(options.position) && options.position > 0) {
-      target.position = options.position;
-    }
-    const body = { value, channels: [target] };
+    const body = { value, channels: [channelTarget(channelId, options.position)] };
     ['title', 'description'].forEach(key => {
       if (options[key]) body[key] = options[key];
     });

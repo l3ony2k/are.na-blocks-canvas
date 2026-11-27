@@ -459,8 +459,7 @@ function ensureLoginDialog() {
       saveAuth(token, user);
       close();
       outputLog(`[Account] Logged in as ${user.name || user.slug}`);
-      loadMyChannels().catch(() => {});
-      loadFollowingChannels().catch(() => {});
+      loadAccountChannels();
     } catch (error) {
       CONFIG.accessToken = previousToken;
       errorLine.textContent = `Login failed: ${error.message}`;
@@ -508,6 +507,7 @@ async function loadRecentChannels(force = false) {
   try {
     const entries = await arenaDB.getHistory(CONFIG.recentChannelsLimit);
     STATE.recentChannels = {
+      ...makeChannelCache(),
       items: entries
         .filter(
           (entry) =>
@@ -524,11 +524,8 @@ async function loadRecentChannels(force = false) {
           updatedAt: entry.updatedAt,
           visitedAt: entry.timestamp,
         })),
-      meta: null,
       page: 1,
       fetchedAt: Date.now(),
-      loading: false,
-      promise: null,
     };
   } catch (error) {
     console.error("Failed to load recent channels:", error);
@@ -557,7 +554,24 @@ function makeChannelCache() {
   };
 }
 
-async function loadChannelGroup(stateKey, fetchPage, force = false) {
+// How each signed-in channel group fetches a page, by its STATE key.
+const CHANNEL_GROUP_FETCHERS = {
+  myChannels: (userRef, page) =>
+    arenaAPI.getUserChannelsPage(userRef, page, CONFIG.myChannelsPerPage),
+  followingChannels: (userRef, page) =>
+    arenaAPI.getUserFollowingChannelsPage(userRef, page, CONFIG.myChannelsPerPage),
+};
+
+function fetchChannelGroupPage(stateKey, page) {
+  const userRef = STATE.currentUser?.slug || STATE.currentUser?.id;
+  return CHANNEL_GROUP_FETCHERS[stateKey](userRef, page);
+}
+
+function onlyChannels(result) {
+  return result.data.filter((item) => item.kind === "channel");
+}
+
+async function loadChannelGroup(stateKey, force = false) {
   if (!isLoggedIn()) {
     return null;
   }
@@ -575,17 +589,14 @@ async function loadChannelGroup(stateKey, fetchPage, force = false) {
     return cache.promise;
   }
 
-  const promise = fetchPage(1)
+  const promise = fetchChannelGroupPage(stateKey, 1)
     .then((result) => {
       STATE[stateKey] = {
-        items: sortChannelsByUpdated(
-          result.data.filter((item) => item.kind === "channel"),
-        ),
+        ...makeChannelCache(),
+        items: sortChannelsByUpdated(onlyChannels(result)),
         meta: result.meta,
         page: 1,
         fetchedAt: Date.now(),
-        loading: false,
-        promise: null,
       };
       renderChannelDropdown();
       return STATE[stateKey];
@@ -603,30 +614,23 @@ async function loadChannelGroup(stateKey, fetchPage, force = false) {
 }
 
 function loadMyChannels(force = false) {
-  const userRef = STATE.currentUser?.slug || STATE.currentUser?.id;
-  return loadChannelGroup(
-    "myChannels",
-    (page) =>
-      arenaAPI.getUserChannelsPage(userRef, page, CONFIG.myChannelsPerPage),
-    force,
-  );
+  return loadChannelGroup("myChannels", force);
 }
 
 function loadFollowingChannels(force = false) {
-  const userRef = STATE.currentUser?.slug || STATE.currentUser?.id;
-  return loadChannelGroup(
-    "followingChannels",
-    (page) =>
-      arenaAPI.getUserFollowingChannelsPage(
-        userRef,
-        page,
-        CONFIG.myChannelsPerPage,
-      ),
-    force,
-  );
+  return loadChannelGroup("followingChannels", force);
 }
 
-async function loadMoreChannelGroup(stateKey, fetchPage) {
+// Warm both signed-in groups in the background.
+function loadAccountChannels() {
+  loadMyChannels().catch(() => {});
+  loadFollowingChannels().catch(() => {});
+}
+
+async function loadMoreChannelGroup(
+  stateKey,
+  fetchPage = (page) => fetchChannelGroupPage(stateKey, page),
+) {
   const cache = STATE[stateKey];
   if (!cache || cache.loading || !cache.meta?.has_more_pages) {
     return;
@@ -636,9 +640,7 @@ async function loadMoreChannelGroup(stateKey, fetchPage) {
   renderChannelDropdown();
   try {
     const result = await fetchPage(cache.page + 1);
-    cache.items = sortChannelsByUpdated(
-      cache.items.concat(result.data.filter((item) => item.kind === "channel")),
-    );
+    cache.items = sortChannelsByUpdated(cache.items.concat(onlyChannels(result)));
     cache.meta = result.meta;
     cache.page += 1;
   } catch (error) {
@@ -666,10 +668,7 @@ function initChannelDropdown() {
     STATE._dropdownFilterActive = false;
     input.select();
     loadRecentChannels().catch(() => {});
-    if (isLoggedIn()) {
-      loadMyChannels().catch(() => {});
-      loadFollowingChannels().catch(() => {});
-    }
+    if (isLoggedIn()) loadAccountChannels();
     renderChannelDropdown();
     showChannelDropdown();
   });
@@ -826,18 +825,18 @@ function renderDropdownGroup(
 
     row.appendChild(title);
     row.appendChild(count);
-    row.addEventListener("click", (event) => {
-      hideChannelDropdown();
-      document.getElementById("channel-slug-input").blur();
-      // ⌘/Ctrl-click opens beside the focused pane in File mode.
-      if (canOpenPanes() && wantsNewPane(event)) openInNewPane(row.dataset.slug);
-      else router.navigate(row.dataset.slug, true, false);
-    });
-    bindMiddleClickNewPane(row, () => {
+    const leaveDropdown = () => {
       hideChannelDropdown();
       document.getElementById("channel-slug-input").blur();
       return row.dataset.slug;
+    };
+    row.addEventListener("click", (event) => {
+      const slug = leaveDropdown();
+      // ⌘/Ctrl-click opens beside the focused pane in File mode.
+      if (canOpenPanes() && wantsNewPane(event)) openInNewPane(slug);
+      else router.navigate(slug, true, false);
     });
+    bindMiddleClickNewPane(row, leaveDropdown);
     dropdown.appendChild(row);
   });
 
@@ -863,37 +862,13 @@ function renderChannelDropdown() {
   const filter = STATE._dropdownFilterActive
     ? input.value.trim().toLowerCase()
     : "";
-  const userRef = STATE.currentUser?.slug || STATE.currentUser?.id;
 
   if (isLoggedIn()) {
-    renderDropdownGroup(
-      dropdown,
-      "your channels",
-      STATE.myChannels,
-      filter,
-      () =>
-        loadMoreChannelGroup("myChannels", (page) =>
-          arenaAPI.getUserChannelsPage(
-            userRef,
-            page,
-            CONFIG.myChannelsPerPage,
-          ),
-        ),
+    renderDropdownGroup(dropdown, "your channels", STATE.myChannels, filter, () =>
+      loadMoreChannelGroup("myChannels"),
     );
-
-    renderDropdownGroup(
-      dropdown,
-      "following",
-      STATE.followingChannels,
-      filter,
-      () =>
-        loadMoreChannelGroup("followingChannels", (page) =>
-          arenaAPI.getUserFollowingChannelsPage(
-            userRef,
-            page,
-            CONFIG.myChannelsPerPage,
-          ),
-        ),
+    renderDropdownGroup(dropdown, "following", STATE.followingChannels, filter, () =>
+      loadMoreChannelGroup("followingChannels"),
     );
   }
 
@@ -1030,6 +1005,8 @@ async function runRandomSurf() {
         block.kind === "channel" && block.slug && block.slug !== currentSlug,
     );
     const per = CONFIG.connectionsPerPage;
+    const awayOf = (channels) =>
+      channels.filter((channel) => channel.slug && channel.slug !== currentSlug);
 
     // Tier 1: random blocks, following a random connection that leads AWAY
     // from the current channel. Draw without replacement so dead-end blocks
@@ -1054,10 +1031,6 @@ async function runRandomSurf() {
       }
 
       const total = firstPage.meta?.total_count ?? firstPage.data.length;
-      const awayOf = (channels) =>
-        channels.filter(
-          (channel) => channel.slug && channel.slug !== currentSlug,
-        );
 
       if (!total || (total === 1 && awayOf(firstPage.data).length === 0)) {
         outputLog("[RandomSurf] this block lives nowhere else, rerolling...");
@@ -1128,9 +1101,7 @@ async function runRandomSurf() {
           1,
           per,
         );
-        const exits = channelConnections.data.filter(
-          (channel) => channel.slug && channel.slug !== currentSlug,
-        );
+        const exits = awayOf(channelConnections.data);
         if (exits.length > 0) {
           const target = exits[Math.floor(Math.random() * exits.length)];
           outputLog(
@@ -1156,7 +1127,7 @@ async function runRandomSurf() {
 // highlight the destination, then go.
 async function choreographRandomSurf(block, target) {
   const element = document.querySelector(
-    `.block[data-block-id="${block.id}"]:not([data-flow-instance])`,
+    `.block[data-block-id="${block.id}"]`,
   );
 
   if (element && STATE.layoutMode !== "flow") {

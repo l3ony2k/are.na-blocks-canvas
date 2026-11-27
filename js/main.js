@@ -49,26 +49,56 @@ function clearRenderedBlocks() {
   });
 }
 
+// Render one block at its cached spot on the canvas.
+function placeBlock(block) {
+  const blockElement = renderBlock(block);
+  const position = STATE.cachedBlockPositions[block.id];
+
+  if (position) {
+    blockElement.style.transform = `translate(${position.x}px, ${position.y}px) rotate(${position.rotation}deg)`;
+  }
+
+  STATE.visibleBlockIds.add(String(block.id));
+}
+
 function renderBlockBatch(blockIds) {
   blockIds.forEach((blockId) => {
     try {
       const block = STATE.blockById.get(String(blockId));
-      if (!block) {
-        return;
+      if (block) {
+        placeBlock(block);
       }
-
-      const blockElement = renderBlock(block);
-      const position = STATE.cachedBlockPositions[block.id];
-
-      if (position) {
-        blockElement.style.transform = `translate(${position.x}px, ${position.y}px) rotate(${position.rotation}deg)`;
-      }
-
-      STATE.visibleBlockIds.add(String(block.id));
     } catch (error) {
       console.error("Error rendering block:", error);
     }
   });
+}
+
+// The loading overlay (progress bar + log) belongs to a canvas load in
+// updateChannel(): shown when it starts, hidden when it ends however it ends
+// (success, error, cache hit). The loaders below only move the bar.
+async function withLoadingUI(task) {
+  const loadingContainer = document.getElementById("loading-container");
+  const logOutput = document.getElementById("log-output");
+
+  loadingContainer.style.display = "block";
+  logOutput.style.display = "block";
+  logOutput.innerHTML = "";
+  setLoadingProgress(0, 1);
+
+  try {
+    return await task();
+  } finally {
+    loadingContainer.style.display = "none";
+    logOutput.style.display = "none";
+  }
+}
+
+function setLoadingProgress(loaded, total) {
+  if (total > 0) {
+    document.getElementById("loading-bar").style.width =
+      `${Math.min(100, (loaded / total) * 100)}%`;
+  }
 }
 
 async function fetchChannelBlocks(slug) {
@@ -76,61 +106,41 @@ async function fetchChannelBlocks(slug) {
     `[fetchChannelBlocks] Start fetching blocks for channel "${slug}"...`,
   );
 
-  const loadingContainer = document.getElementById("loading-container");
-  const logOutput = document.getElementById("log-output");
-  const loadingBar = document.getElementById("loading-bar");
-
-  loadingContainer.style.display = "block";
-  logOutput.style.display = "block";
-  logOutput.innerHTML = "";
-  loadingBar.style.width = "0%";
-
-  try {
-    const channelInfo = await fetchChannelInfo(slug);
-    if (!channelInfo) {
-      throw new Error("it doesn't exist, is private, or Are.na can't be reached");
-    }
-
-    STATE.currentChannelInfo = channelInfo;
-
-    const totalBlocks = channelInfo.counts?.contents || 0;
-    outputLog(
-      `[fetchChannelBlocks] Channel "${slug}" has ${totalBlocks} blocks in total.`,
-    );
-
-    const result = await arenaAPI.getAllChannelContents(slug, {
-      per: 100,
-      sort: "position_asc",
-      onPageLoaded: (info) => {
-        outputLog(
-          `[fetchChannelBlocks] Page ${info.page} data received, ${info.pageCount} blocks.`,
-        );
-        if (info.total > 0) {
-          loadingBar.style.width = `${(info.loaded / info.total) * 100}%`;
-        }
-      },
-    });
-
-    result.pageErrors.forEach((error, index) => {
-      outputLog(
-        `[fetchChannelBlocks] Error fetching page ${index + 2}: ${error.message}`,
-      );
-    });
-    // Pages that failed after retries leave gaps: don't cache this copy.
-    if (result.pageErrors.length) result.data.incomplete = true;
-
-    STATE.cachedBlockPositions = {};
-    STATE.cachedBlockOrder = [];
-    ensureBlockLayout(result.data);
-
-    outputLog(
-      `[fetchChannelBlocks] Blocks for channel "${slug}" fetched, ${result.data.length} blocks in total.`,
-    );
-    return result.data;
-  } finally {
-    loadingContainer.style.display = "none";
-    logOutput.style.display = "none";
+  const channelInfo = await fetchChannelInfo(slug);
+  if (!channelInfo) {
+    throw new Error("it doesn't exist, is private, or Are.na can't be reached");
   }
+
+  STATE.currentChannelInfo = channelInfo;
+
+  const totalBlocks = channelInfo.counts?.contents || 0;
+  outputLog(
+    `[fetchChannelBlocks] Channel "${slug}" has ${totalBlocks} blocks in total.`,
+  );
+
+  const result = await arenaAPI.getAllChannelContents(slug, {
+    per: 100,
+    sort: "position_asc",
+    onPageLoaded: (info) => {
+      outputLog(
+        `[fetchChannelBlocks] Page ${info.page} data received, ${info.pageCount} blocks.`,
+      );
+      setLoadingProgress(info.loaded, info.total);
+    },
+  });
+
+  result.pageErrors.forEach((error, index) => {
+    outputLog(
+      `[fetchChannelBlocks] Error fetching page ${index + 2}: ${error.message}`,
+    );
+  });
+  // Pages that failed after retries leave gaps: don't cache this copy.
+  if (result.pageErrors.length) result.data.incomplete = true;
+
+  outputLog(
+    `[fetchChannelBlocks] Blocks for channel "${slug}" fetched, ${result.data.length} blocks in total.`,
+  );
+  return result.data;
 }
 
 // Browse a user: their channels rendered as canvas blocks, oldest first so
@@ -139,65 +149,47 @@ async function fetchChannelBlocks(slug) {
 async function fetchUserChannelBlocks(username) {
   outputLog(`[UserView] Fetching channels of @${username}...`);
 
-  const loadingContainer = document.getElementById("loading-container");
-  const logOutput = document.getElementById("log-output");
-  const loadingBar = document.getElementById("loading-bar");
+  const profile = await arenaAPI.getUserProfile(username);
+  STATE.currentChannelInfo = {
+    title: profile.name ? `${profile.name} (@${username})` : `@${username}`,
+  };
 
-  loadingContainer.style.display = "block";
-  logOutput.style.display = "block";
-  logOutput.innerHTML = "";
-  loadingBar.style.width = "0%";
+  const channels = [];
+  let page = 1;
+  let capped = false;
 
-  try {
-    const profile = await arenaAPI.getUserProfile(username);
-    STATE.currentChannelInfo = {
-      title: profile.name ? `${profile.name} (@${username})` : `@${username}`,
-    };
-
-    const channels = [];
-    let page = 1;
-    let capped = false;
-
-    while (page <= CONFIG.userViewMaxPages) {
-      const result = await arenaAPI.getUserChannelsPage(username, page, 100);
-      channels.push(...result.data.filter((item) => item.kind === "channel"));
-      outputLog(
-        `[UserView] Page ${page}: ${result.data.length} channels (${channels.length} total)`,
-      );
-
-      const total = result.meta?.total_count || channels.length;
-      if (total > 0) {
-        loadingBar.style.width = `${Math.min(100, (channels.length / total) * 100)}%`;
-      }
-
-      if (!result.meta?.has_more_pages) {
-        break;
-      }
-      if (page === CONFIG.userViewMaxPages) {
-        capped = true;
-      }
-      page += 1;
-    }
-
-    if (capped) {
-      outputLog(`[UserView] Showing the first ${channels.length} channels`);
-    }
-
-    channels.sort((left, right) =>
-      String(left.updatedAt || "").localeCompare(String(right.updatedAt || "")),
-    );
-    channels.forEach((channel) => {
-      channel.displayVariant = "user-channel";
-    });
-
+  while (page <= CONFIG.userViewMaxPages) {
+    const result = await arenaAPI.getUserChannelsPage(username, page, 100);
+    channels.push(...result.data.filter((item) => item.kind === "channel"));
     outputLog(
-      `[UserView] @${username} has ${channels.length} visible channels`,
+      `[UserView] Page ${page}: ${result.data.length} channels (${channels.length} total)`,
     );
-    return channels;
-  } finally {
-    loadingContainer.style.display = "none";
-    logOutput.style.display = "none";
+    setLoadingProgress(channels.length, result.meta?.total_count || channels.length);
+
+    if (!result.meta?.has_more_pages) {
+      break;
+    }
+    if (page === CONFIG.userViewMaxPages) {
+      capped = true;
+    }
+    page += 1;
   }
+
+  if (capped) {
+    outputLog(`[UserView] Showing the first ${channels.length} channels`);
+  }
+
+  channels.sort((left, right) =>
+    String(left.updatedAt || "").localeCompare(String(right.updatedAt || "")),
+  );
+  channels.forEach((channel) => {
+    channel.displayVariant = "user-channel";
+  });
+
+  outputLog(
+    `[UserView] @${username} has ${channels.length} visible channels`,
+  );
+  return channels;
 }
 
 // The logged-in user's feed as canvas blocks, oldest activity first so the
@@ -207,30 +199,18 @@ async function fetchFeedBlocks() {
     throw new Error("Log in to view your feed");
   }
 
-  const loadingContainer = document.getElementById("loading-container");
-  const logOutput = document.getElementById("log-output");
+  outputLog("[Feed] Fetching your feed...");
+  const items = await arenaAPI.getFeedItems(100);
+  STATE.currentChannelInfo = { title: "Your Feed" };
+  outputLog(`[Feed] ${items.length} fresh items`);
 
-  loadingContainer.style.display = "block";
-  logOutput.style.display = "block";
-  logOutput.innerHTML = "";
-
-  try {
-    outputLog("[Feed] Fetching your feed...");
-    const items = await arenaAPI.getFeedItems(100);
-    STATE.currentChannelInfo = { title: "Your Feed" };
-    outputLog(`[Feed] ${items.length} fresh items`);
-
-    if (items.length === 0) {
-      throw new Error(
-        "Your feed is empty, follow some people and channels on are.na",
-      );
-    }
-
-    return items.reverse();
-  } finally {
-    loadingContainer.style.display = "none";
-    logOutput.style.display = "none";
+  if (items.length === 0) {
+    throw new Error(
+      "Your feed is empty, follow some people and channels on are.na",
+    );
   }
+
+  return items.reverse();
 }
 
 // Special hash views: @username browses a user, !feed shows the login feed.
@@ -244,18 +224,25 @@ function fetchBlocksForSlug(slug) {
   return fetchChannelBlocks(slug);
 }
 
+// Make `blocks` the canvas's data set (positions/order already chosen).
+async function setFetchedBlocks(blocks) {
+  STATE.allFetchedBlocks = blocks;
+  STATE.blockById = new Map(blocks.map((block) => [String(block.id), block]));
+  await hydrateFlowImageMeasurements(blocks);
+  ensureBlockLayout(blocks);
+}
+
 async function updateChannel(newSlug, forceRefresh = false) {
+  closeAllDetailViews();
+
   // File mode loads channels per pane; navigation opens the slug in the
   // focused pane instead of reloading the canvas.
   if (getSavedLayoutMode() === "file") {
-    closeAllDetailViews();
     openSlugInPanes(newSlug, forceRefresh);
     return;
   }
 
-  closeAllDetailViews();
   resetTileButton();
-  outputLog(`[Channel] Switching to: ${newSlug}`);
 
   if (STATE.memoryMonitorId) {
     clearInterval(STATE.memoryMonitorId);
@@ -278,91 +265,95 @@ async function updateChannel(newSlug, forceRefresh = false) {
   // The feed is personal and changes constantly, never serve it from cache.
   const cacheable = !newSlug.startsWith("!");
 
-  if (!forceRefresh && cacheable) {
-    try {
-      const cachedData = await arenaDB.getChannel(newSlug);
-      if (
-        cachedData &&
-        Array.isArray(cachedData.data) &&
-        cachedData.timestamp &&
-        Date.now() - cachedData.timestamp < CONFIG.cacheMaxAge
-      ) {
-        outputLog(`[Cache] Loading data for ${newSlug}`);
-
-        STATE.allFetchedBlocks = cachedData.data;
-        STATE.blockById = new Map(cachedData.data.map((block) => [String(block.id), block]));
-        STATE.cachedBlockPositions = cachedData.positions || {};
-        STATE.cachedBlockOrder = Array.isArray(cachedData.order)
-          ? cachedData.order.map((id) => String(id))
-          : [];
-        await hydrateFlowImageMeasurements(STATE.allFetchedBlocks);
-        ensureBlockLayout(STATE.allFetchedBlocks);
-
-        const isMobile = isMobileDevice();
-        if (isMobile) {
-          startMemoryMonitoring();
-          const initialBlocks = Math.min(
-            CONFIG.blocksPerLoad,
-            STATE.cachedBlockOrder.length,
-          );
-          renderBlockBatch(STATE.cachedBlockOrder.slice(0, initialBlocks));
-          STATE.currentlyDisplayedBlocks = initialBlocks;
-          STATE.loadIntervalId = setInterval(
-            loadMoreBlocks,
-            CONFIG.loadInterval,
-          );
-        } else {
-          const maxBlocks = CONFIG.maxBlocks || STATE.cachedBlockOrder.length;
-          const blocksToRender = STATE.cachedBlockOrder.slice(0, maxBlocks);
-          renderBlockBatch(blocksToRender);
-
-          if (document.querySelectorAll(".block").length === 0) {
-            throw new Error("No blocks rendered from cache");
-          }
-
-          STATE.currentlyDisplayedBlocks = blocksToRender.length;
-        }
-
-        outputLog(
-          `[Cache] Successfully loaded ${STATE.currentlyDisplayedBlocks} blocks`,
-        );
-        applySavedLayoutMode();
-        return;
-      }
-    } catch (error) {
-      console.error("Error loading from cache:", error);
-      outputLog(`[Cache] Load failed: ${error.message}, falling back to API`);
+  await withLoadingUI(async () => {
+    outputLog(`[Channel] Switching to: ${newSlug}`);
+    if (!forceRefresh && cacheable && (await loadCachedChannel(newSlug))) {
+      return;
     }
-  }
+    await loadChannelFromApi(newSlug, cacheable);
+  });
+}
 
+// Serve a fresh cached copy of `slug`; false when there is none (or it
+// can't be shown), so the caller loads from the API.
+async function loadCachedChannel(slug) {
   try {
-    const blocks = await fetchBlocksForSlug(newSlug);
-    if (!blocks || blocks.length === 0) {
-      throw new Error(`No blocks found in channel: ${newSlug}`);
+    const cachedData = await arenaDB.getChannel(slug);
+    if (
+      !cachedData ||
+      !Array.isArray(cachedData.data) ||
+      !cachedData.timestamp ||
+      Date.now() - cachedData.timestamp >= CONFIG.cacheMaxAge
+    ) {
+      return false;
     }
 
-    STATE.allFetchedBlocks = blocks;
-    STATE.blockById = new Map(blocks.map((block) => [String(block.id), block]));
-    await hydrateFlowImageMeasurements(blocks);
-    ensureBlockLayout(blocks);
+    outputLog(`[Cache] Loading data for ${slug}`);
+
+    STATE.cachedBlockPositions = cachedData.positions || {};
+    STATE.cachedBlockOrder = Array.isArray(cachedData.order)
+      ? cachedData.order.map((id) => String(id))
+      : [];
+    await setFetchedBlocks(cachedData.data);
+
+    if (isMobileDevice()) {
+      const initialBlocks = Math.min(
+        CONFIG.blocksPerLoad,
+        STATE.cachedBlockOrder.length,
+      );
+      renderBlockBatch(STATE.cachedBlockOrder.slice(0, initialBlocks));
+      STATE.currentlyDisplayedBlocks = initialBlocks;
+      STATE.loadIntervalId = setInterval(loadMoreBlocks, CONFIG.loadInterval);
+    } else {
+      const maxBlocks = CONFIG.maxBlocks || STATE.cachedBlockOrder.length;
+      const blocksToRender = STATE.cachedBlockOrder.slice(0, maxBlocks);
+      renderBlockBatch(blocksToRender);
+
+      if (document.querySelectorAll(".block").length === 0) {
+        throw new Error("No blocks rendered from cache");
+      }
+
+      STATE.currentlyDisplayedBlocks = blocksToRender.length;
+    }
+
+    startMemoryMonitoring();
+    outputLog(
+      `[Cache] Successfully loaded ${STATE.currentlyDisplayedBlocks} blocks`,
+    );
+    applySavedLayoutMode();
+    return true;
+  } catch (error) {
+    console.error("Error loading from cache:", error);
+    outputLog(`[Cache] Load failed: ${error.message}, falling back to API`);
+    // The API load lays the blocks out afresh.
+    STATE.cachedBlockPositions = {};
+    STATE.cachedBlockOrder = [];
+    return false;
+  }
+}
+
+async function loadChannelFromApi(slug, cacheable) {
+  try {
+    const blocks = await fetchBlocksForSlug(slug);
+    if (!blocks || blocks.length === 0) {
+      throw new Error(`No blocks found in channel: ${slug}`);
+    }
+
+    await setFetchedBlocks(blocks);
 
     if (blocks.incomplete) {
       showToast({ message: "Some of this channel didn't load. Refresh to try again.", seconds: 6 });
     } else if (cacheable) {
-      try {
-        await arenaDB.saveChannel(newSlug, blocks);
-      } catch (error) {
+      // Saved in the background: the first paint needn't wait for IndexedDB.
+      arenaDB.saveChannel(slug, blocks).catch((error) => {
         console.error("Failed to save to cache:", error);
         outputLog(
           "[Warning] Failed to save to cache, but blocks loaded successfully",
         );
-      }
+      });
     }
 
-    if (isMobileDevice()) {
-      startMemoryMonitoring();
-    }
-
+    startMemoryMonitoring();
     loadMoreBlocks();
     STATE.loadIntervalId = setInterval(loadMoreBlocks, CONFIG.loadInterval);
     applySavedLayoutMode();
@@ -370,8 +361,8 @@ async function updateChannel(newSlug, forceRefresh = false) {
   } catch (error) {
     console.error("Error fetching blocks:", error);
     outputLog(`[Error] ${error.message}`);
-    // The log is hidden by now: say it where it's seen.
-    showToast({ message: `Couldn't load "${newSlug}": ${error.message}`, seconds: 6 });
+    // The log is hidden next: say it where it's seen.
+    showToast({ message: `Couldn't load "${slug}": ${error.message}`, seconds: 6 });
   }
 }
 
@@ -592,16 +583,7 @@ function loadMoreBlocks() {
       .filter(Boolean);
   }
 
-  blocksToRender.forEach((block) => {
-    const blockElement = renderBlock(block);
-    const position = STATE.cachedBlockPositions[block.id];
-
-    if (position) {
-      blockElement.style.transform = `translate(${position.x}px, ${position.y}px) rotate(${position.rotation}deg)`;
-    }
-
-    STATE.visibleBlockIds.add(String(block.id));
-  });
+  blocksToRender.forEach(placeBlock);
 
   STATE.currentlyDisplayedBlocks += blocksToRender.length;
 
@@ -726,31 +708,25 @@ function renderNonChannelDetail(block) {
     appendDetailImage(detailContent, block);
   }
 
-  if (block.kind === "text" && block.textHtml) {
-    const text = document.createElement("div");
-    setApiHtml(text, block.textHtml);
-    detailContent.appendChild(text);
-  } else if (!block.imageVersions && block.title) {
-    const title = document.createElement("div");
-    title.textContent = block.title;
-    detailContent.appendChild(title);
+  // Text as on the canvas; other blocks without an image show their title.
+  if ((block.kind === "text" && block.textHtml) || (!block.imageVersions && block.title)) {
+    renderTextBlock(detailContent, block);
   }
 
   if (block.descriptionHtml) {
     addMetaItem("Description", block.descriptionHtml, null, true);
   }
 
-  addMetaItem(
-    "Block ID",
-    String(block.id),
-    block.arenaUrl || `https://www.are.na/block/${block.id}`,
-  );
+  addMetaItem("Block ID", String(block.id), arenaUrl);
+
+  // A user's name opens a preview of their profile.
+  const userLink = (slug) => ({
+    previewHref: `#@${slug}`,
+    onSelect: () => previewUser(slug, { stacked: true }),
+  });
 
   if (block.owner?.name && block.owner.type === "User" && block.owner.slug) {
-    addMetaItem("By", block.owner.name, null, false, "", {
-      previewHref: `#@${block.owner.slug}`,
-      onSelect: () => previewUser(block.owner.slug, { stacked: true }),
-    });
+    addMetaItem("By", block.owner.name, null, false, "", userLink(block.owner.slug));
   }
 
   if (block.connection?.connectedAt) {
@@ -761,27 +737,16 @@ function renderNonChannelDetail(block) {
     );
   }
 
-  if (block.connection?.connectedBy?.name) {
-    if (block.connection.connectedBy.slug) {
-      addMetaItem(
-        "Connected By",
-        block.connection.connectedBy.name,
-        null,
-        false,
-        "",
-        {
-          previewHref: `#@${block.connection.connectedBy.slug}`,
-          onSelect: () => previewUser(block.connection.connectedBy.slug, { stacked: true }),
-        },
-      );
-    } else {
-      addMetaItem(
-        "Connected By",
-        block.connection.connectedBy.name,
-        null,
-        false,
-      );
-    }
+  const connectedBy = block.connection?.connectedBy;
+  if (connectedBy?.name) {
+    addMetaItem(
+      "Connected By",
+      connectedBy.name,
+      null,
+      false,
+      "",
+      connectedBy.slug ? userLink(connectedBy.slug) : {},
+    );
   }
 
   if (block.source?.url) {
@@ -826,15 +791,16 @@ async function showDetailView(event) {
     return;
   }
 
+  const displayTitle = getBlockDisplayTitle(block);
   const titleElement = document.getElementById("detail-view-title");
-  titleElement.textContent = getBlockDisplayTitle(block);
-  titleElement.title = getBlockDisplayTitle(block);
+  titleElement.textContent = displayTitle;
+  titleElement.title = displayTitle;
 
   document.getElementById("detail-view").style.display = "flex";
 
   if (block.kind === "channel") {
     await previewChannel(block.slug, {
-      title: getBlockDisplayTitle(block),
+      title: displayTitle,
       contextItem: block,
       arenaUrl: block.arenaUrl,
     });

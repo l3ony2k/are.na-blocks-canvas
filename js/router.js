@@ -34,20 +34,14 @@ class Router {
     this.isNavigating = true;
     this.currentSlug = slug;
 
-    document.getElementById('loading-container').style.display = 'block';
-    document.getElementById('loading-bar').style.width = '0%';
-    document.getElementById('log-output').style.display = 'block';
-    document.getElementById('log-output').innerHTML = '';
-
     document.title = `${slug} | are.na blocks canvas`;
 
     if (addToHistory) {
       history.pushState({ slug }, '', `#${slug}`);
     }
 
-    const hideLoading = () => {
-      document.getElementById('loading-container').style.display = 'none';
-      document.getElementById('log-output').style.display = 'none';
+    const refreshInputDisplay = () => {
+      if (typeof updateChannelInputDisplay === 'function') updateChannelInputDisplay();
     };
     // History is a nicety: a failing IndexedDB write mustn't fail a load.
     const remember = (title, info) => arenaDB.addToHistory(slug, title, info)
@@ -56,11 +50,10 @@ class Router {
     try {
       document.getElementById('channel-slug-input').value = slug;
 
+      // updateChannel() owns the loading overlay: it shows it for a canvas
+      // load and always hides it again (File mode panes show their own).
       await updateChannel(slug, forceRefresh);
-
-      if (typeof updateChannelInputDisplay === 'function') {
-        updateChannelInputDisplay();
-      }
+      refreshInputDisplay();
 
       // Special views (@user, !feed) have no channel behind them; the view
       // loader fills STATE.currentChannelInfo itself.
@@ -76,9 +69,7 @@ class Router {
         if (channelInfo) {
           STATE.currentChannelInfo = channelInfo;
           document.title = `${channelInfo.title || slug} | are.na blocks canvas`;
-          if (typeof updateChannelInputDisplay === 'function') {
-            updateChannelInputDisplay();
-          }
+          refreshInputDisplay();
           await remember(channelInfo.title, channelInfo);
           STATE.recentChannels = null;
           if (typeof loadRecentChannels === 'function') {
@@ -92,8 +83,6 @@ class Router {
       console.error('Navigation error:', error);
       showToast({ message: `Couldn't open "${slug}": ${error.message}`, seconds: 6 });
     } finally {
-      // Whatever happened, the loading overlay goes away.
-      setTimeout(hideLoading, 500);
       this.isNavigating = false;
       const next = this.queued;
       this.queued = null;

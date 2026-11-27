@@ -136,27 +136,20 @@ function temporaryRaiseBlock(element) {
 }
 
 function commitRaiseBlock(element) {
-  if (STATE.layoutMode === 'flow' || STATE.layoutMode === 'file' || element.dataset.flowInstance) {
-    if (element._raiseTimer) {
-      clearTimeout(element._raiseTimer);
-      element._raiseTimer = null;
-    }
-    element.style.zIndex = '';
-    element._tempRaised = false;
-    return;
-  }
-
   if (element._raiseTimer) {
     clearTimeout(element._raiseTimer);
     element._raiseTimer = null;
   }
-
-  element.parentElement.appendChild(element);
   element.style.zIndex = '';
   element._tempRaised = false;
 
-  const newOrder = Array.from(document.querySelectorAll('.block:not([data-flow-instance])')).map(el => el.dataset.blockId);
-  STATE.cachedBlockOrder = newOrder;
+  // Only the canvas has a stacking order to keep.
+  if (STATE.layoutMode === 'flow' || STATE.layoutMode === 'file') {
+    return;
+  }
+
+  element.parentElement.appendChild(element);
+  STATE.cachedBlockOrder = Array.from(document.querySelectorAll('.block')).map(el => el.dataset.blockId);
   schedulePositionCacheSave();
 }
 
@@ -294,10 +287,6 @@ document.addEventListener('mousemove', event => {
 document.addEventListener('mouseup', endDomDrag);
 
 function makeDraggable(element) {
-  if (element.dataset.flowInstance) {
-    return;
-  }
-
   element.addEventListener('mousedown', event => {
     // Right-click opens the context menu; it must not pick the block up.
     if (event.button !== 0) {
@@ -336,30 +325,9 @@ function makeDraggable(element) {
   });
 }
 
+// A canvas block: appended to the page, draggable, rotatable by wheel.
 function renderBlock(block) {
-  return createBlockElement(block, {
-    appendToDocument: true,
-    draggable: true,
-    wheelRotation: true
-  });
-}
-
-function createBlockElement(block, options = {}) {
-  const settings = {
-    appendToDocument: true,
-    draggable: true,
-    wheelRotation: true,
-    flowInstance: false,
-    instanceKey: '',
-    ...options
-  };
-
   const blockElement = document.createElement('div');
-  blockElement.classList.add('block');
-  if (settings.flowInstance) {
-    blockElement.dataset.flowInstance = settings.instanceKey || String(block.id);
-    blockElement.classList.add('flow-block');
-  }
 
   if (!('ontouchstart' in window)) {
     blockElement.addEventListener('click', event => temporaryRaiseBlock(event.currentTarget));
@@ -371,19 +339,10 @@ function createBlockElement(block, options = {}) {
     blockElement.addEventListener('touchend', handleTouchEnd);
   }
 
-  if (settings.wheelRotation) {
-    blockElement.addEventListener('wheel', handleWheelRotation);
-  }
-
+  blockElement.addEventListener('wheel', handleWheelRotation);
   bindBlockElement(blockElement, block);
-
-  if (settings.appendToDocument) {
-    document.body.appendChild(blockElement);
-  }
-  if (settings.draggable) {
-    makeDraggable(blockElement);
-  }
-
+  document.body.appendChild(blockElement);
+  makeDraggable(blockElement);
   return blockElement;
 }
 
@@ -394,7 +353,7 @@ function bindBlockElement(element, block) {
   }
 
   element.replaceChildren();
-  element.className = element.dataset.flowInstance ? 'block flow-block' : 'block';
+  element.className = 'block';
   element.dataset.blockId = block.id;
   element.dataset.blockKind = block.kind;
 
@@ -460,7 +419,7 @@ function renderChannelBlock(element, block) {
   element.appendChild(titleElement);
 }
 
-function appendPreviewImage(element, block, options = {}) {
+function appendPreviewImage(element, block) {
   const versions = block.imageVersions;
   if (!versions) {
     return null;
@@ -474,7 +433,6 @@ function appendPreviewImage(element, block, options = {}) {
   const ratioSource = versions.original || versions.large || versions.display || initialVersion;
   const ratioWidth = versions.width || ratioSource?.width || initialVersion?.width;
   const ratioHeight = versions.height || ratioSource?.height || initialVersion?.height;
-  const shouldUseObserver = options.useObserver !== false;
 
   const placeholder = document.createElement('div');
   placeholder.className = 'image-placeholder';
@@ -504,9 +462,6 @@ function appendPreviewImage(element, block, options = {}) {
     if (element._imageToken !== imageToken) {
       return;
     }
-    if (element.dataset.flowInstance && img.naturalWidth && img.naturalHeight) {
-      updateFlowImageMeasurement(block, img.naturalWidth, img.naturalHeight);
-    }
     img.style.display = 'block';
     placeholder.style.display = 'none';
   };
@@ -514,21 +469,13 @@ function appendPreviewImage(element, block, options = {}) {
   element.appendChild(img);
 
   if (initialVersion?.url) {
-    if (element.dataset.flowInstance) {
-      // Flow DOM instances are pooled/recycled; load immediately.
-      img.src = initialVersion.url;
-    } else {
-      queueImageLoad({ element, img, url: initialVersion.url, upgrade: false });
-    }
+    queueImageLoad({ element, img, url: initialVersion.url, upgrade: false });
   }
 
   function loadHigherQualityImage() {
-    const isMobile = isMobileDevice();
-    const targetVersion = options.flowPreview
-      ? versions.display || versions.large || versions.preview || versions.original
-      : (options.fullResolution
-        ? versions.original || versions.large || versions.display
-        : (isMobile ? versions.display || versions.large : versions.large || versions.original || versions.display));
+    const targetVersion = isMobileDevice()
+      ? versions.display || versions.large
+      : versions.large || versions.original || versions.display;
 
     if (!targetVersion?.url || targetVersion.url === img.src) {
       return;
@@ -543,7 +490,7 @@ function appendPreviewImage(element, block, options = {}) {
     });
   }
 
-  const observer = shouldUseObserver ? getImageUpgradeObserver() : null;
+  const observer = getImageUpgradeObserver();
   if (observer) {
     element._loadHigherQualityImage = loadHigherQualityImage;
     observer.observe(element);
@@ -563,77 +510,49 @@ function appendPreviewImage(element, block, options = {}) {
 
 function renderImageBlock(element, block) {
   element.classList.add('image-block');
-  appendPreviewImage(element, block, {
-    fullResolution: false,
-    flowPreview: Boolean(element.dataset.flowInstance),
-    useObserver: !element.dataset.flowInstance
-  });
+  appendPreviewImage(element, block);
 }
 
+// A plain-text line inside a block (API text never goes through innerHTML).
+function appendBlockLabel(element, text) {
+  const label = document.createElement('div');
+  label.textContent = text;
+  element.appendChild(label);
+  return label;
+}
+
+// Link, attachment and embed blocks show their preview image, or a label.
 function renderLinkBlock(element, block) {
-  const previewImage = appendPreviewImage(element, block, {
-    fullResolution: false,
-    flowPreview: Boolean(element.dataset.flowInstance),
-    useObserver: !element.dataset.flowInstance
-  });
-
-  if (previewImage) {
-    return;
+  if (!appendPreviewImage(element, block)) {
+    appendBlockLabel(element, block.title || block.source?.title || 'Link').style.color = 'var(--link-color)';
   }
-
-  const link = document.createElement('div');
-  link.textContent = block.title || block.source?.title || 'Link';
-  link.style.color = 'var(--link-color)';
-  element.appendChild(link);
 }
 
 function renderAttachmentBlock(element, block) {
-  const previewImage = appendPreviewImage(element, block, {
-    fullResolution: false,
-    flowPreview: Boolean(element.dataset.flowInstance),
-    useObserver: !element.dataset.flowInstance
-  });
-
-  if (previewImage) {
-    return;
+  if (!appendPreviewImage(element, block)) {
+    appendBlockLabel(element, block.title || block.attachment?.filename || 'Attachment');
   }
-
-  const title = document.createElement('div');
-  title.textContent = block.title || block.attachment?.filename || 'Attachment';
-  element.appendChild(title);
 }
 
 function renderEmbedBlock(element, block) {
-  const previewImage = appendPreviewImage(element, block, {
-    fullResolution: false,
-    flowPreview: Boolean(element.dataset.flowInstance),
-    useObserver: !element.dataset.flowInstance
-  });
-
-  if (previewImage) {
-    return;
+  if (!appendPreviewImage(element, block)) {
+    appendBlockLabel(element, block.title || block.embed?.title || 'Embed');
   }
-
-  const title = document.createElement('div');
-  title.textContent = block.title || block.embed?.title || 'Embed';
-  element.appendChild(title);
 }
 
 function renderFallbackBlock(element, block) {
-  const title = document.createElement('div');
-  title.textContent = block.title || block.rawType || 'Block';
-  element.appendChild(title);
+  appendBlockLabel(element, block.title || block.rawType || 'Block');
 }
 
+// Text blocks show their (sanitized) HTML, else their title as plain text.
+// The detail view uses this too.
 function renderTextBlock(element, block) {
-  if (block.textHtml) {
+  if (block.kind === 'text' && block.textHtml) {
     const text = document.createElement('div');
     setApiHtml(text, block.textHtml);
     element.appendChild(text);
   } else if (block.title) {
-    const title = document.createElement('div');
-    title.textContent = block.title;
-    element.appendChild(title);
+    appendBlockLabel(element, block.title);
   }
 }
 
