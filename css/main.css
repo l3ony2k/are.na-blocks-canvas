@@ -104,14 +104,6 @@ blockquote {
 /* Flow mode uses the default cursor like every other mode; blocks are
    plain click targets on the canvas. */
 
-#flow-surface {
-    position: fixed;
-    inset: 35px 0 0 0;
-    overflow: hidden;
-    z-index: 1;
-    touch-action: none;
-}
-
 #flow-canvas {
     position: fixed;
     inset: 35px 0 0 0;
@@ -143,7 +135,6 @@ blockquote {
 }
 
 body.flow-dragging,
-body.flow-dragging #flow-surface,
 body.flow-dragging #flow-canvas,
 body.flow-dragging #flow-gif-layer {
     cursor: grabbing !important;

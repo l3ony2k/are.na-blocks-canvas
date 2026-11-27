@@ -1,0 +1,8 @@
+# Security headers for every response (Cloudflare Workers static assets).
+# script-src 'self': injected HTML (e.g. from Are.na content) can't run
+# script, so the stored login token can't be read by it. Images, styles and
+# network requests stay open: Are.na's CDN, S3 uploads and inline styles.
+/*
+  Content-Security-Policy: script-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin

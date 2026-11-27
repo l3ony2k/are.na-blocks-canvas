@@ -6,7 +6,6 @@
   --header-bg: #f0f0f0;
   --header-border: #333333;
   --internal-border: #c4c4c4;
-  --internal-border-hover: #8f8f8f;
   --button-bg: #ddd;
   --button-hover: #ccc;
   --detail-bg: #fff;
@@ -27,9 +26,11 @@
   --focus-color: #000;
 }
 
+/* Dark tokens appear twice (system dark and explicit dark): plain CSS can't
+   share one set between a media query and a selector. Keep them identical. */
 @media (prefers-color-scheme: dark) {
   :root[data-theme="system"] {
-    --bg-color: #111;
+    --bg-color: #111111;
     --text-color: #f0f0f0;
     --block-bg: #2a2a2a;
     --block-border: #555;
@@ -44,12 +45,11 @@
     --detail-border: #444;
     --log-bg: #1a1a1a;
     --log-text: #f0f0f0;
-    --loading-bg: #111;
-    --loading-bar: #1a1a1a;
+    --loading-bg: #222;
+    --loading-bar: #444;
     --link-color: #66b3ff;
     --icon-color: #f0f0f0;
     --channel-block-border: #66b3ff;
-
     --channel-block-text: #66b3ff;
     --vis-public-color: #5fd457;
     --vis-private-color: #ff7066;

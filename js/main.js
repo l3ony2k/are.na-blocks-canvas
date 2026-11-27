@@ -88,7 +88,7 @@ async function fetchChannelBlocks(slug) {
   try {
     const channelInfo = await fetchChannelInfo(slug);
     if (!channelInfo) {
-      throw new Error(`Could not fetch channel info for "${slug}"`);
+      throw new Error("it doesn't exist, is private, or Are.na can't be reached");
     }
 
     STATE.currentChannelInfo = channelInfo;
@@ -116,6 +116,8 @@ async function fetchChannelBlocks(slug) {
         `[fetchChannelBlocks] Error fetching page ${index + 2}: ${error.message}`,
       );
     });
+    // Pages that failed after retries leave gaps: don't cache this copy.
+    if (result.pageErrors.length) result.data.incomplete = true;
 
     STATE.cachedBlockPositions = {};
     STATE.cachedBlockOrder = [];
@@ -132,7 +134,7 @@ async function fetchChannelBlocks(slug) {
 }
 
 // Browse a user: their channels rendered as canvas blocks, oldest first so
-// the most recently updated channel lands on top of the pile (mix/tile) and
+// the most recently updated channel lands on top of the pile (canvas) and
 // at the center of flow.
 async function fetchUserChannelBlocks(username) {
   outputLog(`[UserView] Fetching channels of @${username}...`);
@@ -344,7 +346,9 @@ async function updateChannel(newSlug, forceRefresh = false) {
     await hydrateFlowImageMeasurements(blocks);
     ensureBlockLayout(blocks);
 
-    if (cacheable) {
+    if (blocks.incomplete) {
+      showToast({ message: "Some of this channel didn't load. Refresh to try again.", seconds: 6 });
+    } else if (cacheable) {
       try {
         await arenaDB.saveChannel(newSlug, blocks);
       } catch (error) {
@@ -366,6 +370,8 @@ async function updateChannel(newSlug, forceRefresh = false) {
   } catch (error) {
     console.error("Error fetching blocks:", error);
     outputLog(`[Error] ${error.message}`);
+    // The log is hidden by now: say it where it's seen.
+    showToast({ message: `Couldn't load "${newSlug}": ${error.message}`, seconds: 6 });
   }
 }
 
@@ -452,54 +458,6 @@ function cleanupOffscreenBlocks() {
   }
 }
 
-function createBlockLimitWarningDialog() {
-  if (document.getElementById("block-limit-warning")) {
-    return document.getElementById("block-limit-warning");
-  }
-
-  const dialog = document.createElement("div");
-  dialog.id = "block-limit-warning";
-  dialog.className = "modal-dialog";
-
-  const content = document.createElement("div");
-  content.className = "modal-content";
-
-  const title = document.createElement("h3");
-  title.textContent = "Block Limit Reached";
-
-  const description = document.createElement("p");
-  description.innerHTML =
-    'This channel has more than <span id="block-limit-count"></span> blocks. Loading more may affect performance on your device. Flow mode can browse the whole channel smoothly.';
-
-  const buttonGroup = document.createElement("div");
-  buttonGroup.className = "button-group";
-
-  const loadMoreButton = document.createElement("button");
-  loadMoreButton.id = "load-more-blocks-btn";
-  loadMoreButton.textContent = "Load More";
-
-  const flowModeButton = document.createElement("button");
-  flowModeButton.id = "use-flow-mode-btn";
-  flowModeButton.textContent = "Use Flow";
-
-  const cancelButton = document.createElement("button");
-  cancelButton.id = "cancel-load-more-btn";
-  cancelButton.textContent = "Cancel";
-
-  buttonGroup.appendChild(loadMoreButton);
-  buttonGroup.appendChild(flowModeButton);
-  buttonGroup.appendChild(cancelButton);
-  content.appendChild(title);
-  content.appendChild(description);
-  content.appendChild(buttonGroup);
-  dialog.appendChild(content);
-
-  document.body.appendChild(dialog);
-  initBlockLimitWarningListeners();
-
-  return dialog;
-}
-
 function initBlockLimitWarningListeners() {
   const warningDialog = document.getElementById("block-limit-warning");
   const loadMoreButton = document.getElementById("load-more-blocks-btn");
@@ -553,13 +511,10 @@ function initBlockLimitWarningListeners() {
 }
 
 function showBlockLimitWarning() {
-  let warningDialog = document.getElementById("block-limit-warning");
-
+  // The dialog's markup lives in index.html.
+  const warningDialog = document.getElementById("block-limit-warning");
   if (!warningDialog) {
-    warningDialog = createBlockLimitWarningDialog();
-    if (!warningDialog) {
-      return;
-    }
+    return;
   }
 
   const blockLimitCount = document.getElementById("block-limit-count");
@@ -773,11 +728,11 @@ function renderNonChannelDetail(block) {
 
   if (block.kind === "text" && block.textHtml) {
     const text = document.createElement("div");
-    text.innerHTML = block.textHtml;
+    setApiHtml(text, block.textHtml);
     detailContent.appendChild(text);
   } else if (!block.imageVersions && block.title) {
     const title = document.createElement("div");
-    title.innerHTML = block.title;
+    title.textContent = block.title;
     detailContent.appendChild(title);
   }
 

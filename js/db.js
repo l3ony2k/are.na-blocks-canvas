@@ -9,10 +9,23 @@ class ArenaDB {
   async initDB() {
     return new Promise((resolve, reject) => {
       const request = indexedDB.open(this.dbName, this.dbVersion);
+      // Another tab holding an older version blocks the upgrade; don't hang
+      // the app on it (callers fall back to the network).
+      const timer = setTimeout(() => reject(new Error('IndexedDB did not open in time')), 5000);
+      request.onblocked = () => console.warn('IndexedDB upgrade blocked by another open tab');
 
-      request.onerror = () => reject(request.error);
+      request.onerror = () => {
+        clearTimeout(timer);
+        reject(request.error);
+      };
       request.onsuccess = () => {
+        clearTimeout(timer);
         this.db = request.result;
+        // A newer version opening in another tab: let it upgrade.
+        this.db.onversionchange = () => {
+          this.db.close();
+          this.db = null;
+        };
         resolve();
       };
 
@@ -36,10 +49,7 @@ class ArenaDB {
           measurementStore.createIndex('timestamp', 'timestamp', { unique: false });
         }
 
-        if (event.oldVersion < 2) {
-          this.clearOldCache();
-        }
-
+        // Cached channels from before version 3 use an old shape.
         if (event.oldVersion < 3 && tx && db.objectStoreNames.contains('channels')) {
           tx.objectStore('channels').clear();
         }

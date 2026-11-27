@@ -48,6 +48,8 @@ function clearAuth() {
     // Storage unavailable; in-memory state is cleared regardless
   }
   hideChannelDropdown();
+  // Undo steps would replay this account's changes with the next login.
+  if (typeof clearHistory === "function") clearHistory();
   // Cached channel contents may include private data fetched with the
   // token, so drop them on logout.
   arenaDB.clearChannels().catch((error) => {
@@ -114,7 +116,7 @@ function initAccount() {
         saveAuth(CONFIG.accessToken, user);
       })
       .catch((error) => {
-        if (String(error.message).includes("401")) {
+        if (error.status === 401) {
           outputLog("[Account] Stored token no longer valid, logging out");
           clearAuth();
         }

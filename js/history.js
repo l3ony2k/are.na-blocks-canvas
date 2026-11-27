@@ -10,7 +10,9 @@
 // afterwards so the screen matches the server even after a partial failure.
 
 const HISTORY_LIMIT = 20;
-const HISTORY = { undo: [], redo: [], queue: Promise.resolve() };
+// `epoch` counts new actions: an undo that finishes after a newer action
+// started must not land on the redo stack that action cleared.
+const HISTORY = { undo: [], redo: [], queue: Promise.resolve(), epoch: 0 };
 const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 const UNDO_KEY_LABEL = IS_MAC ? "⌘Z" : "Ctrl+Z";
 // The shortcut is only worth mentioning where there's a keyboard.
@@ -39,17 +41,29 @@ function beginHistoryEntry(label) {
       onAction: () => undoHistory(entry),
     });
   };
-  // The action didn't happen (cancelled or failed before changing anything).
+  // The action didn't happen (cancelled or failed before changing anything):
+  // hand back the redo stack it set aside, unless something newer started.
   entry.abort = () => {
     if (entry.state !== "pending") return;
     entry.state = "aborted";
     dropHistoryEntry(entry);
+    if (HISTORY.epoch === entry.epoch && !HISTORY.redo.length) HISTORY.redo = entry.setAsideRedo;
     settle();
   };
   HISTORY.undo.push(entry);
   if (HISTORY.undo.length > HISTORY_LIMIT) HISTORY.undo.shift();
+  HISTORY.epoch += 1;
+  entry.epoch = HISTORY.epoch;
+  entry.setAsideRedo = HISTORY.redo;
   HISTORY.redo = [];
   return entry;
+}
+
+// Forget everything (logout / account switch: the steps use the token).
+function clearHistory() {
+  HISTORY.undo = [];
+  HISTORY.redo = [];
+  HISTORY.epoch += 1;
 }
 
 function dropHistoryEntry(entry) {
@@ -64,14 +78,22 @@ function enqueueHistory(task) {
   return run;
 }
 
+// Undo of an action still running waits for it; say so, since uploads and
+// rate-limited writes can take a while.
+function noteWaiting(entry) {
+  if (entry.state === "pending") showToast({ message: `Waiting for "${entry.label}" to finish…`, seconds: 600 });
+}
+
 // The newest entry that actually happened (waits for one still running).
 async function takeEntry(stack, preferred) {
   if (preferred) {
+    noteWaiting(preferred);
     await preferred.settled;
     return preferred.state === "done" && stack.includes(preferred) ? preferred : null;
   }
   while (stack.length) {
     const entry = stack[stack.length - 1];
+    noteWaiting(entry);
     await entry.settled;
     if (entry.state === "done" && stack.includes(entry)) return entry;
     dropHistoryEntry(entry);
@@ -105,10 +127,14 @@ function redoHistory(preferred = null) {
 
 async function runHistoryStep(entry, direction) {
   const undoing = direction === "undo";
+  const epoch = HISTORY.epoch;
   showToast({ message: `${undoing ? "Undoing" : "Redoing"}: ${entry.label}…`, seconds: 600 });
   try {
     await entry[direction]();
-    (undoing ? HISTORY.redo : HISTORY.undo).push(entry);
+    // A newer action started meanwhile: it cleared redo, so this undo
+    // can't be redone on top of it.
+    if (!undoing) HISTORY.undo.push(entry);
+    else if (HISTORY.epoch === epoch) HISTORY.redo.push(entry);
     showToast({
       message: `${undoing ? "Undid" : "Redid"}: ${entry.label}`,
       actionLabel: undoing ? "redo" : "undo",
@@ -165,6 +191,7 @@ async function connectFacts(facts) {
         position: fact.position || undefined,
       });
       fact.connectionId = connection.id;
+      fact.removed = false;
       done += 1;
     }
   } catch (error) {
@@ -187,6 +214,7 @@ async function disconnectFacts(facts) {
         }
       }
       fact.connectionId = null;
+      fact.removed = true;
       done += 1;
     }
   } catch (error) {

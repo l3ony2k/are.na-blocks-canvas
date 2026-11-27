@@ -1,4 +1,4 @@
-// Right-click menu for the canvas views (mix, tile, flow). File mode has its
+// Right-click menu for the canvas and flow views. File mode has its
 // own pane-aware menu in panes.js; both use the same menu element (openMenu),
 // dialogs (paneDialog) and edit/channel flows from there.
 
@@ -43,8 +43,7 @@ function findViewBlock(event) {
 function isViewBackground(target) {
   return target === document.body
     || target === document.documentElement
-    || target.id === "flow-canvas"
-    || target.id === "flow-surface";
+    || target.id === "flow-canvas";
 }
 
 function handleViewContextMenu(event) {
@@ -70,17 +69,19 @@ function viewBlockMenu(block, element) {
   const inChannel = Boolean(channel && block.connection?.id != null);
   return [
     isChannel
-      ? { label: "open channel", action: () => router.navigate(block.slug, true) }
-      : { label: "open details", action: () => showDetailView({ currentTarget: element }) },
+      ? { label: "open channel", detail: false, action: () => router.navigate(block.slug, true) }
+      : { label: "open details", detail: false, action: () => showDetailView({ currentTarget: element }) },
     { label: "edit…", disabled: !canEditItem(block), action: () => editViewBlock(block) },
     "-",
-    { label: "connect to channel…", action: () => connectViewBlockFlow(block, { move: false }) },
+    // The detail view has its own "+ Connect..." button.
+    { label: "connect to channel…", detail: false, action: () => connectViewBlockFlow(block, { move: false }) },
     { label: "move to channel…", disabled: !inChannel, action: () => connectViewBlockFlow(block, { move: true }) },
     { label: "remove from channel", danger: true, disabled: !inChannel, action: () => removeViewBlock(block) },
     "-",
-    { label: "view on are.na", disabled: !block.arenaUrl, action: () => window.open(block.arenaUrl, "_blank", "noopener") },
+    { label: "view on are.na", detail: false, disabled: !block.arenaUrl, action: () => window.open(block.arenaUrl, "_blank", "noopener") },
     {
       label: "copy link",
+      keepsDetail: true,
       disabled: !block.arenaUrl,
       action: () => navigator.clipboard?.writeText(block.arenaUrl).then(() => showToast({ message: "Link copied", seconds: 2 })),
     },
@@ -153,26 +154,15 @@ function rebuildFlowView() {
 
 // --- Actions -------------------------------------------------------------------
 
-async function editViewBlock(block) {
-  if (block.kind === "channel") {
-    const updated = await editChannelFlow(null, block);
-    if (updated) {
-      Object.assign(block, updated);
-      rerenderViewBlock(block);
-    }
-    return;
-  }
-  // editItemFlow merges the saved fields into STATE.blockById's object, which
-  // is the one every view renders from.
-  const updated = await editItemFlow(block);
-  if (updated) rerenderViewBlock(block);
+// The edit flows save through applyBlockEverywhere / applyChannelUpdate,
+// which merge the fields into STATE and redraw the card (and do the same on
+// undo and redo), so there's nothing left to do here.
+function editViewBlock(block) {
+  return block.kind === "channel" ? editChannelFlow(null, block) : editItemFlow(block);
 }
 
-async function editViewChannel(channel) {
-  const updated = await editChannelFlow(null, channel);
-  if (!updated) return;
-  STATE.currentChannelInfo = { ...channel, ...updated };
-  if (typeof updateChannelInputDisplay === "function") updateChannelInputDisplay();
+function editViewChannel(channel) {
+  return editChannelFlow(null, channel);
 }
 
 async function removeViewBlock(block) {
@@ -239,6 +229,11 @@ async function connectViewBlockFlow(block, { move }) {
     showToast({ message: "It's already in this channel", seconds: 3 });
     return;
   }
+  if (block.kind === "channel" && String(block.id) === String(target.id)) {
+    showToast({ message: "A channel can't be connected to itself", seconds: 3 });
+    return;
+  }
+  if (refuseIfCantAddTo(target)) return;
 
   // The channel picker named the block and both channels, so it is the
   // confirmation for a move too.
@@ -264,7 +259,8 @@ async function connectViewBlockFlow(block, { move }) {
   try {
     await disconnectFacts(sourceFacts);
   } catch (error) {
-    // It got connected; that part stays undoable.
+    // It got connected; that part stays undoable, under an honest label.
+    entry.label = `connected "${getFileTitle(block)}" to "${target.title}"`;
     entry.commit({ ...additionSteps(targetFacts), message: entry.label });
     showToast({ message: `Added to "${target.title}" but couldn't remove it here. ${paneErrorMessage(error, "Remove")}`, seconds: 8 });
     return;
@@ -274,38 +270,25 @@ async function connectViewBlockFlow(block, { move }) {
   entry.commit({ ...moveSteps(sourceFacts, targetFacts), message: `Moved to "${target.title}"` });
 }
 
-function addToViewFlow(channel) {
-  if (!channel || !requireWriteAccess()) return;
-  paneDialog({
-    title: `Add to "${channel.title}"`,
-    note: "A URL becomes an image, link or embed block. Anything else becomes a text block.",
-    fields: [{ name: "value", label: "text or url", type: "textarea", rows: 5, required: true }],
-    submitLabel: "add",
-  }).then(async (values) => {
-    const value = values?.value?.trim();
-    if (!value) return;
-    const entry = beginHistoryEntry(`added "${value.slice(0, 40)}" to "${channel.title}"`);
-    try {
-      const block = await arenaAPI.createBlock(value, channel.id);
-      markSlugDirty(channel.slug);
-      entry.commit({ ...additionSteps([connectionFact(block, channel, { id: null })]), message: `Added to "${channel.title}"` });
-      reloadView();
-    } catch (error) {
-      entry.abort();
-      showToast({ message: paneErrorMessage(error, "Add"), seconds: 6 });
-    }
-  });
+async function addToViewFlow(channel) {
+  if (!channel || !requireWriteAccess() || refuseIfCantAddTo(channel)) return;
+  const value = await askBlockValue(channel);
+  if (!value) return;
+  const entry = beginHistoryEntry(`added "${value.slice(0, 40)}" to "${channel.title}"`);
+  try {
+    const block = await arenaAPI.createBlock(value, channel.id);
+    markSlugDirty(channel.slug);
+    entry.commit({ ...additionSteps([connectionFact(block, channel, { id: null })]), message: `Added to "${channel.title}"` });
+    reloadView();
+  } catch (error) {
+    entry.abort();
+    showToast({ message: paneErrorMessage(error, "Add"), seconds: 6 });
+  }
 }
 
 function uploadToViewFlow(channel) {
-  if (!channel || !requireWriteAccess()) return;
-  const input = document.createElement("input");
-  input.type = "file";
-  input.multiple = true;
-  input.addEventListener("change", () => {
-    if (input.files?.length) uploadFilesToView(channel, Array.from(input.files));
-  });
-  input.click();
+  if (!channel || !requireWriteAccess() || refuseIfCantAddTo(channel)) return;
+  pickFiles((files) => uploadFilesToView(channel, files));
 }
 
 // Same presign → S3 → create-block steps as File mode, with progress in a
@@ -483,11 +466,12 @@ function detailMenuFor(item) {
 
 // Skipped: opening (you're already in the details), connect (the detail view
 // has its own "+ Connect..."), and the are.na link (the ✶✶ logo).
-const DETAIL_SKIP = /^(open|open details|open channel|connect to channel…|view on are\.na)$/;
-
+// Menu entries say for themselves whether they belong in the detail view
+// (detail: false) and whether it stays open after (keepsDetail), so renaming
+// a label can't change which buttons appear.
 function appendDetailActions(container, item) {
   const entries = (detailMenuFor(item) || [])
-    .filter((entry) => entry !== "-" && !entry.disabled && !DETAIL_SKIP.test(entry.label));
+    .filter((entry) => entry && entry !== "-" && !entry.disabled && entry.detail !== false);
   entries.forEach((entry) => {
     const button = document.createElement("button");
     button.type = "button";
@@ -495,7 +479,7 @@ function appendDetailActions(container, item) {
     button.textContent = entry.label;
     button.addEventListener("click", () => {
       // Edits and moves change what the details show; close them first.
-      if (entry.label !== "copy link") closeAllDetailViews();
+      if (!entry.keepsDetail) closeAllDetailViews();
       entry.action();
     });
     container.appendChild(button);

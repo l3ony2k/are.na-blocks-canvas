@@ -3,8 +3,44 @@ function outputLog(message) {
   console.log(message);
   const logOutputElement = document.getElementById("log-output");
   if (logOutputElement && logOutputElement.style.display !== "none") {
-    logOutputElement.innerHTML += message + "<br>";
+    // Text only: messages carry Are.na titles and names (user content).
+    logOutputElement.append(document.createTextNode(String(message)), document.createElement("br"));
   }
+}
+
+// Are.na's pre-rendered HTML fields (block text, descriptions, bios,
+// comments) are user content. They are sanitized server-side, but parse them
+// in an inert document and strip anything active before they reach the page.
+const API_HTML_BLOCKED = "script, style, iframe, object, embed, link, meta, base, form, input, button, textarea, select, frame, frameset, svg, math, template";
+
+function sanitizeApiHtml(html) {
+  const doc = new DOMParser().parseFromString(String(html || ""), "text/html");
+  doc.body.querySelectorAll(API_HTML_BLOCKED).forEach((element) => element.remove());
+  doc.body.querySelectorAll("*").forEach((element) => {
+    [...element.attributes].forEach((attribute) => {
+      const name = attribute.name.toLowerCase();
+      const value = attribute.value.trim().toLowerCase().replace(/[\s\u0000-\u001f]/g, "");
+      if (name.startsWith("on") || name === "style" || name === "srcdoc" || name === "formaction") {
+        element.removeAttribute(attribute.name);
+      } else if (["href", "src", "xlink:href", "action"].includes(name) && /^(javascript|vbscript|data):/.test(value) && !/^data:image\//.test(value)) {
+        element.removeAttribute(attribute.name);
+      }
+    });
+    if (element.tagName === "A" && element.hasAttribute("href")) {
+      element.setAttribute("target", "_blank");
+      element.setAttribute("rel", "noopener noreferrer");
+    }
+  });
+  return doc.body;
+}
+
+function setApiHtml(element, html) {
+  element.replaceChildren(...sanitizeApiHtml(html).childNodes);
+}
+
+// Plain text of an HTML field, without rendering it.
+function apiHtmlToText(html) {
+  return new DOMParser().parseFromString(String(html || ""), "text/html").body.textContent || "";
 }
 
 function throttle(func, delay) {
@@ -101,16 +137,15 @@ function createDetailPanelElement() {
     <div id="detail-view-meta" class="detail-view-meta"></div>
   `;
 
-  const closeWrapper = panel.querySelector(".detail-view-close-wrapper");
-  closeWrapper.addEventListener("click", closeDetailView);
-  closeWrapper.addEventListener("touchend", closeDetailView);
-  const arenaLink = panel.querySelector(".detail-view-arena-link");
-  arenaLink.addEventListener("touchend", function () {
-    window.open(this.href, "_blank");
-  });
-
+  wireDetailPanel(panel);
   document.body.appendChild(panel);
   return panel;
+}
+
+// Click only: browsers fire click on tap too, and an extra touchend handler
+// made one tap close two stacked panels or open the are.na link twice.
+function wireDetailPanel(panel) {
+  panel.querySelector(".detail-view-close-wrapper").addEventListener("click", closeDetailView);
 }
 
 function pushDetailView() {
@@ -250,7 +285,7 @@ function addMetaItem(label, value, linkHref, isHTML = false, valueClassName = ""
   item.innerHTML = `<strong>${label}:</strong> `;
   if (isHTML) {
     let contentDiv = document.createElement("div");
-    contentDiv.innerHTML = value;
+    setApiHtml(contentDiv, value);
     item.appendChild(contentDiv);
   } else {
     if (typeof options.onSelect === "function") {
@@ -639,7 +674,9 @@ async function populateConnectionsSection(slot, status, item, requestToken) {
       loadMoreButton.textContent = "Loading...";
       try {
         const nextPage = await fetchPage(pager.page + 1);
-        if (!isDetailTokenActive(requestToken) || !slot.isConnected) {
+        // User-started: still wanted while a panel is stacked on top (the
+        // token changes then). Reusing or closing this panel detaches the slot.
+        if (!slot.isConnected) {
           return;
         }
         pager.page += 1;
@@ -771,7 +808,7 @@ function setupCommentsSection(block, requestToken) {
       const body = document.createElement("div");
       body.className = "comment-body";
       if (comment.bodyHtml) {
-        body.innerHTML = comment.bodyHtml;
+        setApiHtml(body, comment.bodyHtml);
         bindCommentMentionLinks(body);
       } else {
         body.textContent = comment.bodyPlain;
@@ -790,7 +827,8 @@ function setupCommentsSection(block, requestToken) {
     pager.loading = true;
     try {
       const result = await arenaAPI.getBlockCommentsPage(block.id, page, CONFIG.commentsPerPage);
-      if (!isDetailTokenActive(requestToken) || !slot.isConnected) {
+      // Opened by the user: keep it even if a panel was stacked on top since.
+      if (!slot.isConnected) {
         return;
       }
       pager.page = page;
@@ -845,7 +883,9 @@ function setupCommentsSection(block, requestToken) {
 // with a write-scope token; read-only tokens get a clear explanation.
 function setupConnectSection(item, requestToken, options = {}) {
   const metaContainer = document.getElementById("detail-view-meta");
-  const channelActionRow = document.getElementById("channel-detail-actions");
+  // Scoped to the top panel: a covered (stacked) channel panel keeps its own
+  // #channel-detail-actions, which getElementById would find first.
+  const channelActionRow = document.getElementById("detail-view")?.querySelector("#channel-detail-actions");
   const sourceUrl = options.sourceUrl || null;
 
   const sourceButton = sourceUrl ? document.createElement("a") : null;
@@ -1036,7 +1076,9 @@ async function connectItemToChannel(item, connectableType, channel, row) {
   const entry = beginHistoryEntry(`connected "${getFileTitle(item)}" to "${channel.title || "channel"}"`);
   try {
     const connection = await arenaAPI.createConnection(item.id, channel.id, connectableType);
-    closeDetailView();
+    // Close the picker only if it's still the top panel: the user may have
+    // closed it or moved on while the request ran.
+    if (row.isConnected && row.closest("#detail-view")) closeDetailView();
     const facts = [{
       blockId: item.id,
       type: connectableType,
@@ -1055,7 +1097,7 @@ async function connectItemToChannel(item, connectableType, channel, row) {
     entry.abort();
     row.disabled = false;
     info.textContent = originalInfo;
-    if (String(error.message).includes("403")) {
+    if (error.status === 403) {
       showToast({
         message: "Your token is read-only, create one with write scope to connect",
         seconds: 6,
@@ -1155,7 +1197,7 @@ function renderChannelDetailContent(channelData, followerCount, options = {}) {
   if (channelData.descriptionHtml) {
     const description = document.createElement("div");
     description.id = "channel-description";
-    description.innerHTML = channelData.descriptionHtml;
+    setApiHtml(description, channelData.descriptionHtml);
     textInfo.appendChild(description);
   }
 
@@ -1421,7 +1463,7 @@ async function showUserDetail(userSlug) {
     info.id = "user-detail-info";
     if (profile.bioHtml) {
       const bio = document.createElement("div");
-      bio.innerHTML = profile.bioHtml;
+      setApiHtml(bio, profile.bioHtml);
       info.appendChild(bio);
     }
 
@@ -1570,7 +1612,7 @@ function initHeaderBar() {
     updateThemeToggleText(newTheme);
     updatePWAThemeColors(newTheme);
 
-    if (STATE.layoutMode === "flow") {
+    if (STATE.layoutMode === "flow" && STATE.flow) {
       STATE.flow.theme = null;
       requestFlowRender();
     }
@@ -1579,20 +1621,24 @@ function initHeaderBar() {
 
 function handleGoButtonClick(event = null) {
   const input = document.getElementById("channel-slug-input");
-  const newSlug = input.value.trim();
-  if (newSlug) {
-    if (typeof hideChannelDropdown === "function") {
-      hideChannelDropdown();
-    }
-    input.blur();
-    // ⌘/Ctrl+Enter or ⌘/Ctrl-click GO opens beside the focused pane.
-    if (canOpenPanes() && wantsNewPane(event)) {
-      const slug = typeof parseSlugInput === "function" ? parseSlugInput(newSlug) : newSlug;
-      if (slug) openInNewPane(slug);
-      return;
-    }
-    router.navigate(newSlug, true, true);
+  const typed = input.value.trim();
+  if (!typed) return;
+  // Slugs, @users and pasted are.na channel or profile links.
+  const slug = parseSlugInput(typed);
+  if (!slug) {
+    showToast({ message: "Paste a channel or profile link, or type a channel slug", seconds: 4 });
+    return;
   }
+  if (typeof hideChannelDropdown === "function") {
+    hideChannelDropdown();
+  }
+  input.blur();
+  // ⌘/Ctrl+Enter or ⌘/Ctrl-click GO opens beside the focused pane.
+  if (canOpenPanes() && wantsNewPane(event)) {
+    openInNewPane(slug);
+    return;
+  }
+  router.navigate(slug, true, true);
 }
 
 function setLayoutButtonText(text) {
@@ -1811,12 +1857,14 @@ function setLayoutMode(mode, options = {}) {
 }
 
 // Re-apply the persisted layout mode after a channel's blocks have been
-// loaded and rendered (default rendering is always mix-style DOM blocks).
+// loaded and rendered (they always render as canvas DOM blocks first).
 function applySavedLayoutMode() {
   const mode = getSavedLayoutMode();
   setLayoutButtonText(mode);
 
-  if (mode === STATE.layoutMode) {
+  // Flow chosen while the channel was still loading has no flow state yet
+  // (enterFlowMode needs blocks): that counts as not applied.
+  if (mode === STATE.layoutMode && !(mode === "flow" && !STATE.flow)) {
     if (mode === "canvas" && isCanvasTidy()) tileBlocks();
     return;
   }
@@ -1856,14 +1904,6 @@ document.addEventListener("DOMContentLoaded", () => {
   const headerBar = document.getElementById("header-bar");
 
   headerBar.addEventListener(
-    "touchstart",
-    (e) => {
-      // Allow button clicks
-    },
-    { passive: true },
-  );
-
-  headerBar.addEventListener(
     "touchmove",
     (e) => {
       if (!e.target.matches("button, input")) {
@@ -1873,17 +1913,10 @@ document.addEventListener("DOMContentLoaded", () => {
     { passive: false },
   );
 
-  const closeWrapper = document.getElementById("detail-view-close-wrapper");
-  closeWrapper.addEventListener("click", closeDetailView);
-  closeWrapper.addEventListener("touchend", closeDetailView);
-
-  const arenaLink = document.getElementById("detail-view-arena-link");
-  arenaLink.addEventListener("touchend", function (e) {
-    window.open(this.href, "_blank");
-  });
+  wireDetailPanel(document.getElementById("detail-view"));
 });
 
-// Add new functions for tile and shuffle
+// Canvas arrangements: tidy up (grid) and shuffle (scatter).
 function tileBlocks() {
   if (STATE.layoutMode === "flow") {
     return;
@@ -2174,42 +2207,6 @@ function buildFlowPattern() {
   };
 }
 
-function createFlowSurface() {
-  let surface = document.getElementById("flow-surface");
-  if (surface) {
-    return surface;
-  }
-
-  surface = document.createElement("div");
-  surface.id = "flow-surface";
-  document.body.appendChild(surface);
-  return surface;
-}
-
-function clearFlowInstances() {
-  if (!STATE.flow) {
-    return;
-  }
-
-  const elements = [...Array.from(STATE.flow.visible?.values() || []), ...(STATE.flow.pool || [])];
-
-  elements.forEach((element) => {
-    if (element._imageObserver) {
-      element._imageObserver.disconnect();
-    }
-    element.remove();
-  });
-  STATE.flow.visible.clear();
-  STATE.flow.pool = [];
-}
-
-function removeFlowSurface() {
-  const surface = document.getElementById("flow-surface");
-  if (surface) {
-    surface.remove();
-  }
-}
-
 function createFlowCanvas() {
   let canvas = document.getElementById("flow-canvas");
   if (canvas) {
@@ -2360,9 +2357,7 @@ function getCanvasText(block) {
   if (!text) {
     const html = block.textHtml || block.descriptionHtml || "";
     if (html) {
-      const temp = document.createElement("div");
-      temp.innerHTML = html;
-      text = temp.textContent.trim();
+      text = apiHtmlToText(html).trim();
     } else {
       text = block.title || block.source?.title || block.attachment?.filename || block.embed?.title || block.rawType || "Block";
     }
@@ -2864,32 +2859,7 @@ function renderFlowViewport() {
     return;
   }
 
-  if (STATE.flow.renderer === "canvas") {
-    renderFlowCanvasViewport();
-    return;
-  }
-
-  const { visibleKeys, placements } = getVisibleFlowPlacements();
-  const flow = STATE.flow;
-
-  flow.visible.forEach((element, key) => {
-    if (!visibleKeys.has(key)) {
-      releaseFlowBlockElement(key, element);
-    }
-  });
-
-  placements.forEach((placement) => {
-    let element = flow.visible.get(placement.key);
-    if (!element) {
-      element = acquireFlowBlockElement(placement.item.block, placement.key);
-      flow.surface.appendChild(element);
-      flow.visible.set(placement.key, element);
-    } else if (element._flowBlockId !== String(placement.item.block.id)) {
-      bindFlowBlockElement(element, placement.item.block, placement.key);
-    }
-
-    positionFlowBlockElement(element, placement.item, placement.x, placement.y);
-  });
+  renderFlowCanvasViewport();
 }
 
 function renderFlowCanvasViewport() {
@@ -3046,43 +3016,6 @@ function syncFlowGifOverlays(placements, drawKeys = new Set()) {
     image._flowGifDrawn = drawKeys.has(placement.key);
     positionFlowGifImage(image, placement, flow.zoom || 1);
   });
-}
-
-function acquireFlowBlockElement(block, key) {
-  const element =
-    STATE.flow.pool.pop() ||
-    createBlockElement(block, {
-      appendToDocument: false,
-      draggable: false,
-      wheelRotation: false,
-      flowInstance: true,
-      instanceKey: key,
-    });
-
-  bindFlowBlockElement(element, block, key);
-  element.style.display = "";
-  return element;
-}
-
-function bindFlowBlockElement(element, block, key) {
-  element.dataset.flowInstance = key;
-  element._flowBlockId = String(block.id);
-  bindBlockElement(element, block);
-}
-
-function positionFlowBlockElement(element, item, x, y) {
-  element.style.width = `${item.width}px`;
-  element.style.maxWidth = `${item.width}px`;
-  element.style.height = `${item.height}px`;
-  element.style.maxHeight = `${item.height}px`;
-  element.style.transform = `translate(${x}px, ${y}px) rotate(0deg)`;
-}
-
-function releaseFlowBlockElement(key, element) {
-  STATE.flow.visible.delete(key);
-  element.style.display = "none";
-  element.style.transform = "translate(-10000px, -10000px) rotate(0deg)";
-  STATE.flow.pool.push(element);
 }
 
 function requestFlowRender() {
@@ -3385,7 +3318,7 @@ function handleFlowCanvasPointerUp(event) {
 }
 
 // With no saved viewport, start centered on the newest block (the last one
-// in position order), consistent with mix/tile where the newest block sits
+// in position order), consistent with canvas mode, where the newest block sits
 // on top of the pile.
 function centerFlowOnNewestBlock(flow) {
   let newest = null;
@@ -3427,19 +3360,15 @@ function enterFlowMode() {
   const savedOffset = loadSavedFlowOffset();
 
   STATE.flow = {
-    renderer: "canvas",
     offsetX: savedOffset?.x ?? 0,
     offsetY: savedOffset?.y ?? 0,
     zoom: savedOffset?.zoom ?? 1,
     pattern: buildFlowPattern(),
-    surface: null,
     canvas,
     ctx: canvas.getContext("2d", { alpha: true }),
     gifLayer,
     gifVisible: new Map(),
     gifPool: [],
-    visible: new Map(),
-    pool: [],
     imageCache: new Map(),
     activeImageUrls: new Set(),
     drawImageUrls: new Set(),
@@ -3479,7 +3408,6 @@ function enterFlowMode() {
 function exitFlowMode(renderBlocksAfter = true) {
   if (!STATE.flow) {
     document.body.classList.remove("flow-mode", "flow-dragging");
-    removeFlowSurface();
     return;
   }
 
@@ -3487,9 +3415,6 @@ function exitFlowMode(renderBlocksAfter = true) {
     cancelAnimationFrame(STATE.flow.renderFrame);
   }
 
-  if (STATE.flow.surface) {
-    STATE.flow.surface.removeEventListener("wheel", handleFlowWheel);
-  }
   if (STATE.flow.canvas) {
     STATE.flow.canvas.removeEventListener("wheel", handleFlowWheel);
     STATE.flow.canvas.removeEventListener("dblclick", handleFlowCanvasDoubleClick);
@@ -3499,9 +3424,7 @@ function exitFlowMode(renderBlocksAfter = true) {
   document.removeEventListener("pointermove", handleFlowPointerMove);
   document.removeEventListener("pointerup", endFlowPointerDrag);
   document.removeEventListener("pointercancel", endFlowPointerDrag);
-  clearFlowInstances();
   clearFlowGifInstances();
-  removeFlowSurface();
   removeFlowGifLayer();
   removeFlowCanvas();
   STATE.flow = null;
@@ -3544,7 +3467,6 @@ function resetTileButton() {
   setLayoutButtonText(getSavedLayoutMode());
 }
 
-// Add new function to show current channel detail
 async function showCurrentChannelDetail() {
   const slug = STATE.channelSlugs[0];
   if (!slug) return;
@@ -3653,7 +3575,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const currentTheme = document.documentElement.getAttribute("data-theme");
     if (currentTheme === "system") {
       updatePWAThemeColors("system");
-      if (STATE.layoutMode === "flow") {
+      if (STATE.layoutMode === "flow" && STATE.flow) {
         STATE.flow.theme = null;
         requestFlowRender();
       }

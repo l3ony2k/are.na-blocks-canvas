@@ -1,4 +1,4 @@
-// Prioritized image loader for DOM layout modes (mix/tile). Instead of firing
+// Prioritized image loader for canvas mode's DOM blocks. Instead of firing
 // hundreds of requests at once, loads run through a small concurrent queue
 // ordered by distance from the viewport center, so what the user is looking
 // at fills in first. High-res upgrades are deprioritized behind thumbnails.
@@ -628,11 +628,11 @@ function renderFallbackBlock(element, block) {
 function renderTextBlock(element, block) {
   if (block.textHtml) {
     const text = document.createElement('div');
-    text.innerHTML = block.textHtml;
+    setApiHtml(text, block.textHtml);
     element.appendChild(text);
   } else if (block.title) {
     const title = document.createElement('div');
-    title.innerHTML = block.title;
+    title.textContent = block.title;
     element.appendChild(title);
   }
 }

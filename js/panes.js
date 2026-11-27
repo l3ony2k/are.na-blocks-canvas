@@ -57,8 +57,6 @@ const PANES = {
   saveTimer: null,
   listeners: [],
   unsubscribeQueue: null,
-  narrowQuery: null,
-  dirtySlugs: new Set(),
 };
 
 // ---------------------------------------------------------------------------
@@ -119,12 +117,23 @@ function withKey(item) {
   return item;
 }
 
+// Profile sub-pages: are.na/<user>/<section> is the user, not a channel.
+const ARENA_USER_SECTIONS = new Set(["channels", "blocks", "followers", "following", "groups", "index", "table"]);
+
+// A slug, "@user", "!feed", or an are.na link to a channel or profile.
+// Block links (and anything else that isn't a channel or user) give "".
 function parseSlugInput(value) {
   const text = String(value || "").trim();
   if (!text) return "";
-  const match = text.match(/are\.na\/(?:channel\/)?(?:[^/?#]+\/)?([^/?#]+)\/?(?:[?#].*)?$/i);
-  if (match && !/^(block|channel)$/i.test(match[1])) return match[1];
-  return text.replace(/^#/, "");
+  const url = text.match(/^(?:https?:\/\/)?(?:www\.)?are\.na\/([^?#]*)/i);
+  if (!url) return text.replace(/^#/, "");
+  const parts = url[1].split("/").filter(Boolean).map((part) => decodeURIComponent(part));
+  if (!parts.length) return "";
+  const first = parts[0].toLowerCase();
+  if (first === "block") return "";
+  if (first === "channel") return parts[1] || "";
+  if (parts.length === 1 || ARENA_USER_SECTIONS.has(parts[1].toLowerCase())) return `@${parts[0]}`;
+  return parts[1];
 }
 
 function isTypingTarget(target) {
@@ -150,9 +159,9 @@ function requireWriteAccess() {
   return false;
 }
 
+// A write changed this channel: drop its cached copy (canvas modes).
 function markSlugDirty(slug) {
   if (!slug) return;
-  PANES.dirtySlugs.add(slug);
   arenaDB.deleteChannel(slug).catch(() => {});
 }
 
@@ -233,15 +242,19 @@ function loadSavedLayout() {
       if (!node) return false;
       if (node.type === "pane") {
         delete node._cards;
+        const isSlug = (value) => typeof value === "string" && value.length > 0;
+        node.slug = isSlug(node.slug) ? node.slug : null;
         node.sort = LEGACY_PANE_SORTS[node.sort] || (PANE_SORTS[node.sort] ? node.sort : "position");
         node.view = node.view === "list" ? "list" : "grid";
         node.size = PANE_SIZES.includes(node.size) ? node.size : "medium";
-        node.back = Array.isArray(node.back) ? node.back.slice(-20) : [];
-        node.fwd = Array.isArray(node.fwd) ? node.fwd.slice(0, 20) : [];
+        node.back = Array.isArray(node.back) ? node.back.filter(isSlug).slice(-20) : [];
+        node.fwd = Array.isArray(node.fwd) ? node.fwd.filter(isSlug).slice(0, 20) : [];
         maxId = Math.max(maxId, Number(String(node.id).slice(1)) || 0);
         return typeof node.id === "string";
       }
       if (node.type !== "split") return false;
+      // Split ids share the counter with panes ("s3", "p4").
+      maxId = Math.max(maxId, Number(String(node.id || "").slice(1)) || 0);
       node.dir = node.dir === "column" ? "column" : "row";
       node.ratio = Math.min(0.9, Math.max(0.1, Number(node.ratio) || 0.5));
       return valid(node.a) && valid(node.b);
@@ -265,18 +278,18 @@ function serializeLayout() {
   );
 }
 
+function saveLayoutNow() {
+  clearTimeout(PANES.saveTimer);
+  try {
+    localStorage.setItem(PANES_LAYOUT_KEY, serializeLayout());
+  } catch (error) {
+    console.warn("Failed to save pane layout:", error);
+  }
+}
+
 function saveLayout() {
   clearTimeout(PANES.saveTimer);
-  PANES.saveTimer = setTimeout(() => {
-    try {
-      localStorage.setItem(
-        PANES_LAYOUT_KEY,
-        serializeLayout(),
-      );
-    } catch (error) {
-      console.warn("Failed to save pane layout:", error);
-    }
-  }, 200);
+  PANES.saveTimer = setTimeout(saveLayoutNow, 200);
 }
 
 // ---------------------------------------------------------------------------
@@ -310,6 +323,32 @@ function getStoreFor(slug, sort) {
   return store;
 }
 
+// A store is reused while panes show it. Opening one that was last loaded a
+// while ago refreshes it in place (the old list stays up meanwhile).
+const PANE_STALE_MS = 2 * 60 * 1000;
+
+function ensureStoreFresh(store, { force = false } = {}) {
+  if (!store) return;
+  if (force) {
+    loadStorePage(store, { reset: true });
+  } else if (store.loading) {
+    return;
+  } else if (store.page === 0 || !store.info) {
+    loadStorePage(store, { reset: true });
+  } else if (Date.now() - (store.loadedAt || 0) > PANE_STALE_MS) {
+    reloadStore(store);
+  }
+}
+
+// Forget stores no pane shows, so memory doesn't grow with every channel
+// and sort visited, and a channel reopened later is loaded fresh.
+function pruneStores() {
+  const used = new Set(allPanes().filter((pane) => pane.slug).map((pane) => `${pane.slug}|${pane.sort}`));
+  PANES.stores.forEach((store, key) => {
+    if (!used.has(key) && !store.loading) PANES.stores.delete(key);
+  });
+}
+
 function paneStore(pane) {
   return pane?.slug ? getStoreFor(pane.slug, pane.sort) : null;
 }
@@ -320,8 +359,14 @@ function storesForChannel(channelId) {
   );
 }
 
+// On the server: not an upload in progress (kind "pending") and not an
+// optimistic copy still waiting for its connection (_pending).
+function isConfirmed(item) {
+  return !item._pending && item.kind !== "pending";
+}
+
 function realCount(store) {
-  return store.meta?.total_count ?? store.items.filter((item) => !item._pending && item.kind !== "pending").length;
+  return store.meta?.total_count ?? store.items.filter(isConfirmed).length;
 }
 
 function hasMorePages(store) {
@@ -333,23 +378,23 @@ function renumberStore(store) {
   if (store.sort !== "position" || store.readOnly) return;
   let position = realCount(store);
   store.items.forEach((item) => {
-    if (item._pending || item.kind === "pending") return;
+    if (!isConfirmed(item)) return;
     if (!item.connection) item.connection = {};
     item.connection.position = position;
     position -= 1;
   });
 }
 
-// Position a new connection needs so it lands directly above `key`'s
-// next confirmed neighbour (or at the bottom of what is loaded).
+// Position a new connection needs so it lands directly above the item at
+// `index`, or its next confirmed neighbour (or at the bottom of what's loaded).
 function insertPositionAbove(store, index) {
   for (let i = index + 1; i < store.items.length; i += 1) {
     const item = store.items[i];
-    if (!item._pending && item.kind !== "pending" && Number.isFinite(item.connection?.position)) {
+    if (isConfirmed(item) && Number.isFinite(item.connection?.position)) {
       return item.connection.position + 1;
     }
   }
-  const real = store.items.filter((item) => !item._pending && item.kind !== "pending");
+  const real = store.items.filter(isConfirmed);
   if (!real.length || !hasMorePages(store)) return 1;
   return real[real.length - 1].connection?.position || 1;
 }
@@ -373,7 +418,13 @@ async function loadStorePage(store, options = {}) {
   try {
     let collected = [];
     let meta = null;
-    const startPage = options.reset ? 1 : store.page + 1;
+    let info = store.info;
+    // Items removed here since the last load shifted the server's numbering
+    // up: start that many items earlier (the de-dupe below drops repeats),
+    // or the next page would skip them.
+    const back = options.reset ? 0 : Math.ceil((store.shift || 0) / PANES_PAGE_SIZE);
+    const startPage = options.reset ? 1 : Math.max(1, store.page + 1 - back);
+    const shiftAtStart = store.shift || 0;
     if (store.isFeed) {
       // Your feed: one request for the latest activity (the API pages feeds
       // by cursor, so this view shows the newest 100 and stops there).
@@ -382,13 +433,13 @@ async function loadStorePage(store, options = {}) {
       }
       const items = await arenaAPI.getFeedItems(100);
       collected = items.map(withKey);
-      store.info = { kind: "feed", slug: store.slug, title: "Your feed", counts: { contents: collected.length } };
+      info = { kind: "feed", slug: store.slug, title: "Your feed", counts: { contents: collected.length } };
       meta = { current_page: 1, has_more_pages: false, total_count: collected.length };
     } else {
-      if (!store.info || options.reset) {
+      if (!info || options.reset) {
         if (store.isUser) {
           const profile = await arenaAPI.getUserProfile(store.slug.slice(1));
-          store.info = {
+          info = {
             kind: "user",
             id: profile.id,
             slug: store.slug,
@@ -396,10 +447,10 @@ async function loadStorePage(store, options = {}) {
             counts: { contents: profile.counts?.channels ?? null },
           };
         } else {
-          store.info = await arenaAPI.getChannel(store.slug);
+          info = await arenaAPI.getChannel(store.slug);
         }
       }
-      const pages = options.reset ? Math.max(1, options.pages || 1) : 1;
+      const pages = options.reset ? Math.max(1, options.pages || 1) : back + 1;
       for (let page = startPage; page < startPage + pages; page += 1) {
         const result = store.isUser
           ? await arenaAPI.getUserChannelsPage(store.slug.slice(1), page, PANES_PAGE_SIZE)
@@ -409,7 +460,12 @@ async function loadStorePage(store, options = {}) {
         if (!meta?.has_more_pages) break;
       }
     }
+    // A newer reset replaced this load: drop its info and items alike.
     if (generation !== store.generation) return;
+    store.info = info;
+    store.shift = Math.max(0, (store.shift || 0) - shiftAtStart);
+    store.errorWasReset = false;
+    if (options.reset || startPage === 1) store.loadedAt = Date.now();
 
     if (options.reset) {
       // Keep in-flight uploads visible across a reload.
@@ -426,6 +482,8 @@ async function loadStorePage(store, options = {}) {
   } catch (error) {
     if (generation !== store.generation) return;
     store.error = error;
+    // "try again" must repeat a failed reload, not just ask for one more page.
+    store.errorWasReset = Boolean(options.reset) || store.page === 0;
     console.error("Pane load failed:", error);
   } finally {
     if (generation === store.generation) {
@@ -546,7 +604,7 @@ function ensurePaneElement(pane) {
     renderPaneBody(pane);
     if (pane.slug) {
       const store = paneStore(pane);
-      if (!store.info && !store.loading) loadStorePage(store);
+      ensureStoreFresh(store);
     }
   }
   return element;
@@ -720,11 +778,12 @@ function setPaneView(pane, { view = pane.view, size = pane.size }) {
 function setPaneSort(pane, sort) {
   if (!PANE_SORTS[sort] || sort === pane.sort) return;
   pane.sort = sort;
-  clearSelection();
+  if (PANES.selection.paneId === pane.id) clearSelection();
   saveLayout();
   const next = paneStore(pane);
   renderPane(pane);
-  if ((!next.info || next.page === 0) && !next.loading) loadStorePage(next);
+  ensureStoreFresh(next);
+  pruneStores();
 }
 
 // Channel suggestions under a pane's slug input. Same look and behaviour as
@@ -1022,7 +1081,7 @@ function buildPaneFooter(pane, store) {
   } else if (store.error) {
     const info = describeLoadError(store);
     footer.classList.add("is-error");
-    footer.append(paneEl("span", "", `${info.title}.`), paneButton("try again", "Load more", () => loadStorePage(store)));
+    footer.append(paneEl("span", "", `${info.title}.`), paneButton("try again", "Load more", () => (store.errorWasReset ? reloadStore(store) : loadStorePage(store))));
   } else if (hasMorePages(store)) {
     footer.appendChild(paneButton("load more", "Load more", () => loadStorePage(store)));
   } else if (store.page > 0) {
@@ -1204,8 +1263,6 @@ function createPaneTableHeader(pane, store) {
     ["comments", ""],
   ].forEach(([label, className]) => {
     const cell = paneEl("th", className);
-    // "added" sorts on the server: newest first, then oldest first, then back
-    // to channel order (like File mode's third click).
     if (label === "added" && !store.readOnly) {
       const current = field === label;
       const button = createFileButton(current ? `${label} ${arrow}` : label, `Sort by date ${label}`, () => {
@@ -1368,6 +1425,8 @@ function setFocusedPane(id) {
   updateFocusClasses();
   saveLayout();
   syncHeaderWithFocusedPane();
+  // A pane that was hidden (phone tabs) fills once it is visible.
+  requestAnimationFrame(() => maybeLoadMore(id));
 }
 
 // Mirror the focused pane in the app header and URL (without triggering the
@@ -1417,9 +1476,8 @@ function openInPane(pane, slug, options = {}) {
   renderPane(pane);
   const body = PANES.paneEls.get(pane.id)?.querySelector(".pane-body");
   if (body) body.scrollTop = 0;
-  if (options.force || (!store.loading && (store.page === 0 || !store.info))) {
-    loadStorePage(store, { reset: true });
-  }
+  ensureStoreFresh(store, { force: options.force });
+  pruneStores();
   renderPaneTabs();
   saveLayout();
   if (pane.id === PANES.focusedId) syncHeaderWithFocusedPane();
@@ -1467,6 +1525,7 @@ function closePane(paneId) {
   detachNode(pane);
   if (PANES.selection.paneId === paneId) clearSelection();
   if (PANES.focusedId === paneId) PANES.focusedId = heir?.id || allPanes()[0]?.id || null;
+  pruneStores();
   renderLayout();
   saveLayout();
   syncHeaderWithFocusedPane();
@@ -1799,10 +1858,10 @@ function updateMarquee(event) {
   const drag = PANES.drag;
   const body = drag.body;
   const bodyRect = body.getBoundingClientRect();
-  if (drag.type === "marquee-press") {
-    drag.type = "marquee";
-    body.appendChild(drag.box);
-  }
+  if (drag.type === "marquee-press") drag.type = "marquee";
+  // A re-render (e.g. a page loaded by the auto-scroll) empties the body.
+  if (!drag.box.isConnected) body.appendChild(drag.box);
+  drag.lastEvent = { clientX: event.clientX, clientY: event.clientY };
   const startY = drag.startY - bodyRect.top + drag.startScroll;
   const startX = drag.startX - bodyRect.left + body.scrollLeft;
   const currentY = event.clientY - bodyRect.top + body.scrollTop;
@@ -1982,8 +2041,9 @@ function positionGhost(event) {
   if (ghost) ghost.style.transform = `translate(${event.clientX + 14}px, ${event.clientY + 14}px)`;
 }
 
-// Where in a pane's item list the pointer is: returns { anchorKey, card,
-// after } where anchorKey is the item that will sit directly below the drop.
+// Where in a pane's item list the pointer is: returns { anchorKey, indicator },
+// where anchorKey is the item that will sit directly below the drop (null:
+// the end) and indicator places the drop line.
 function computeInsertion(pane, body, clientX, clientY, excludeKeys = null) {
   const cards = Array.from(body.querySelectorAll(".pane-card"));
   if (!cards.length) return { anchorKey: null, indicator: null };
@@ -2082,8 +2142,15 @@ function updateBlockDropTarget(event) {
         && event.clientY > rect.top + insetY && event.clientY < rect.bottom - insetY;
     })();
 
-    if (overChannelCard) {
-      const channel = store.items.find((item) => item.key === card.dataset.key);
+    const overChannel = overChannelCard ? store.items.find((item) => item.key === card.dataset.key) : null;
+    if (overChannel && sourceChannel && String(overChannel.id) === String(sourceChannel.id)) {
+      // The source channel's own card (e.g. in a user pane).
+      target = null;
+      drag.noDropReason = "already in this channel";
+      setDropHighlight(drag, null, null);
+      drag.indicator.remove();
+    } else if (overChannelCard) {
+      const channel = overChannel;
       if (channel) {
         target = {
           kind: "into-channel",
@@ -2100,7 +2167,9 @@ function updateBlockDropTarget(event) {
       const positional = store.sort === "position";
       if (sameChannel && !positional) {
         target = null;
-        drag.noDropReason = `sorted by ${paneSortField(store.sort)}, can't reorder`;
+        drag.noDropReason = paneSortField(store.sort) === "position"
+          ? "reversed order, can't reorder"
+          : `sorted by ${paneSortField(store.sort)}, can't reorder`;
       } else {
         const insertion = positional
           ? computeInsertion(pane, body, event.clientX, event.clientY, sameChannel ? drag.keys : null)
@@ -2169,7 +2238,10 @@ function updateAutoScroll(event, body) {
       }
       auto.body.scrollTop += auto.speed;
       const drag = PANES.drag;
+      // Keep the target (or the selection box) tracking content that
+      // scrolls under a pointer held still.
       if (drag.type === "block" && drag.lastEvent) updateBlockDropTarget(drag.lastEvent);
+      else if (drag.type === "marquee" && drag.lastEvent) updateMarquee(drag.lastEvent);
       PANES.autoScrollFrame = requestAnimationFrame(tick);
     };
     PANES.autoScrollFrame = requestAnimationFrame(tick);
@@ -2353,9 +2425,17 @@ function planReorder(fromKeys, toKeys, movedKeys, total) {
 async function runReorderOps(store, ops) {
   const byKey = new Map(store.items.map((item) => [item.key, item]));
   for (const op of ops) {
-    const connectionId = byKey.get(op.key)?.connection?.id;
-    if (connectionId == null) continue;
+    const item = byKey.get(op.key);
+    if (!item) continue;
+    let connectionId = item.connection?.id;
+    if (connectionId == null && store.info) {
+      // Just uploaded: the id arrives with the next reconcile. Look it up.
+      connectionId = await findConnectionId(connectionFact(item, store.info));
+      if (connectionId == null) throw new Error(`Couldn't find "${getFileTitle(item)}" in this channel`);
+      item.connection = { ...item.connection, id: connectionId };
+    }
     await arenaAPI.moveConnection(connectionId, op.movement, op.position);
+    op.done = true;
   }
 }
 
@@ -2365,11 +2445,19 @@ async function reorderItems(store, keys, anchorKey) {
     return;
   }
   const moving = new Set(keys);
-  const fromKeys = store.items.filter((item) => item.kind !== "pending" && !item._pending).map((item) => item.key);
+  const fromKeys = store.items.filter(isConfirmed).map((item) => item.key);
   const remaining = fromKeys.filter((key) => !moving.has(key));
   const ordered = fromKeys.filter((key) => moving.has(key));
-  let insertAt = anchorKey ? remaining.indexOf(anchorKey) : remaining.length;
-  if (insertAt < 0) insertAt = remaining.length;
+  // The anchor may be an item still being confirmed (not in `remaining`):
+  // insert before the next confirmed item after it instead of at the end.
+  let insertAt = remaining.length;
+  if (anchorKey) {
+    const allKeys = store.items.map((item) => item.key);
+    const remainingSet = new Set(remaining);
+    let index = allKeys.indexOf(anchorKey);
+    while (index >= 0 && index < allKeys.length && !remainingSet.has(allKeys[index])) index += 1;
+    if (index >= 0 && index < allKeys.length) insertAt = remaining.indexOf(allKeys[index]);
+  }
   const toKeys = remaining.slice(0, insertAt).concat(ordered, remaining.slice(insertAt));
   if (toKeys.every((key, index) => key === fromKeys[index])) return;
 
@@ -2381,10 +2469,18 @@ async function reorderItems(store, keys, anchorKey) {
   const channel = store.info;
   const noun = keys.length === 1 ? "1 item" : `${keys.length} items`;
   const entry = beginHistoryEntry(`reordered ${noun} in "${channel.title || "channel"}"`);
+  const steps = {
+    undo: () => reorderChannelTo(channel, fromKeys, moving),
+    redo: () => reorderChannelTo(channel, toKeys, moving),
+    refresh: () => reloadChannelStores(channel.id),
+  };
   try {
     await runReorderOps(store, ops);
   } catch (error) {
-    entry.abort();
+    // Moves that reached the server stay undoable: the undo rebuilds the old
+    // order from a fresh load, so it works from a partial state too.
+    if (ops.some((op) => op.done)) entry.commit({ ...steps, message: entry.label });
+    else entry.abort();
     showToast({ message: paneErrorMessage(error, "Reorder"), seconds: 6 });
     reloadChannelStores(channel.id);
     return;
@@ -2392,12 +2488,7 @@ async function reorderItems(store, keys, anchorKey) {
   storesForChannel(channel.id).forEach((other) => {
     if (other !== store) reloadStore(other);
   });
-  entry.commit({
-    undo: () => reorderChannelTo(channel, fromKeys, moving),
-    redo: () => reorderChannelTo(channel, toKeys, moving),
-    refresh: () => reloadChannelStores(channel.id),
-    message: `Reordered ${noun}`,
-  });
+  entry.commit({ ...steps, message: `Reordered ${noun}` });
 }
 
 // Put `movingKeys` back into the order `orderKeys` had, starting from the
@@ -2407,7 +2498,7 @@ async function reorderChannelTo(channel, orderKeys, movingKeys) {
   const store = storesForChannel(channel.id).find((entry) => entry.sort === "position") || getStoreFor(channel.slug, "position");
   await reloadStore(store);
   if (store.error) throw store.error;
-  const current = store.items.filter((item) => item.kind !== "pending" && !item._pending).map((item) => item.key);
+  const current = store.items.filter(isConfirmed).map((item) => item.key);
   const restore = orderKeys.filter((key) => current.includes(key));
   const extra = current.filter((key) => !restore.includes(key));
   const target = extra.concat(restore);
@@ -2452,6 +2543,7 @@ function removeKeysLocally(channelId, keys) {
     store.items = store.items.filter((item) => !keys.has(item.key));
     const removed = before - store.items.length;
     if (removed && store.meta) store.meta.total_count = Math.max(0, (store.meta.total_count || 0) - removed);
+    if (removed) store.shift = (store.shift || 0) + removed;
     renumberStore(store);
     renderStorePanes(store);
   });
@@ -2460,10 +2552,32 @@ function removeKeysLocally(channelId, keys) {
   }
 }
 
+// One check for every connect/move path (drop, menu, dialog, canvas): the
+// API says up front when you can't add to a channel, so don't show the
+// items arriving only to take them back on the 403.
+function refuseIfCantAddTo(channel) {
+  if (channel?.can && channel.can.add_to === false) {
+    showToast({ message: `You can't add to "${channel.title || "that channel"}"`, seconds: 4 });
+    return true;
+  }
+  return false;
+}
+
 // Connect (copy) or move items into a channel, optimistically.
 async function transferItems({ items, sourceChannel, targetChannel, targetStore, anchorKey, move }) {
   const targetId = targetChannel.id;
-  const existing = new Set((targetStore?.items || []).map((item) => item.key));
+  // Dropping onto the source channel itself (its card in a user pane, or the
+  // picker) would connect X to X and, for a move, delete the original.
+  if (sourceChannel && String(sourceChannel.id) === String(targetId)) {
+    showToast({ message: "Already in this channel", seconds: 3 });
+    return;
+  }
+  if (refuseIfCantAddTo(targetChannel)) return;
+  // Anything already in the target, in any loaded view of it.
+  const existing = new Set();
+  [targetStore, ...storesForChannel(targetId)].forEach((store) => {
+    store?.items.forEach((item) => { if (!item._pending) existing.add(item.key); });
+  });
   const list = items.filter(
     (item) => !existing.has(item.key) && !(item.kind === "channel" && String(item.id) === String(targetId)),
   );
@@ -2523,10 +2637,14 @@ async function transferItems({ items, sourceChannel, targetChannel, targetStore,
         // Dropped onto a channel card: keep its count honest.
         bumpChannelCardCount(targetId, 1);
       }
-      if (doMove && item.connection?.id != null) {
-        await arenaAPI.deleteConnection(item.connection.id);
+      if (doMove) {
+        // disconnectFacts looks up a connection id that isn't known yet (a
+        // block uploaded moments ago) and treats an already-gone one as done.
         const fact = sourceFacts.find((entryFact) => String(entryFact.blockId) === String(item.id));
-        if (fact) fact.done = true;
+        if (fact) {
+          await disconnectFacts([fact]);
+          fact.done = true;
+        }
       }
     }
   } catch (error) {
@@ -2572,7 +2690,9 @@ async function removeItems(pane, items) {
   const store = paneStore(pane);
   if (!store || store.readOnly || !items.length) return;
   if (!requireWriteAccess()) return;
-  const list = items.filter((item) => item.connection?.id != null && !item._pending);
+  // A block uploaded moments ago has no connection id yet; disconnectFacts
+  // looks it up.
+  const list = items.filter(isConfirmed);
   if (!list.length) return;
   const channel = store.info;
   if (!(await confirmRemoval(list, channel))) return;
@@ -2587,7 +2707,7 @@ async function removeItems(pane, items) {
     await disconnectFacts(facts);
   } catch (error) {
     // Whatever did get removed stays undoable.
-    const removed = facts.filter((fact) => fact.connectionId == null);
+    const removed = facts.filter((fact) => fact.removed);
     if (removed.length) entry.commit({ ...removalSteps(removed), message: entry.label });
     else entry.abort();
     showToast({ message: `${error.partial || ""} ${paneErrorMessage(error, "Remove")}`.trim(), seconds: 6 });
@@ -3056,15 +3176,16 @@ function paneItemMenu(pane, card) {
   if (!item) return null;
   const single = items.length === 1;
   return [
-    { label: item.kind === "channel" ? "open" : "open details", disabled: !single, action: () => openItem(pane, item, card) },
+    { label: item.kind === "channel" ? "open" : "open details", detail: false, disabled: !single, action: () => openItem(pane, item, card) },
     single && item.kind === "channel"
-      ? { label: "open in new pane", hint: "⌘/Ctrl-double-click or middle-click", action: () => openItem(pane, item, card, { newPane: true }) }
+      ? { label: "open in new pane", detail: false, hint: "⌘/Ctrl-double-click or middle-click", action: () => openItem(pane, item, card, { newPane: true }) }
       : null,
     { label: "edit…", disabled: !single || !canEditItem(item), action: () => editItemFlow(item) },
     "-",
     // Dragging to another pane does this too; these work with one pane and on
     // touch screens, where there is nothing to drag onto.
-    { label: single ? "connect to channel…" : `connect ${items.length} to channel…`, action: () => paneTransferFlow(pane, items, false) },
+    // The detail view has its own "+ Connect..." button.
+    { label: single ? "connect to channel…" : `connect ${items.length} to channel…`, detail: false, action: () => paneTransferFlow(pane, items, false) },
     {
       label: single ? "move to channel…" : `move ${items.length} to channel…`,
       disabled: store.readOnly,
@@ -3077,15 +3198,15 @@ function paneItemMenu(pane, card) {
       action: () => removeItems(pane, items),
     },
     "-",
-    { label: "view on are.na", disabled: !single, action: () => window.open(item.arenaUrl, "_blank", "noopener") },
-    { label: "copy link", disabled: !single, action: () => navigator.clipboard?.writeText(item.arenaUrl).then(() => showToast({ message: "Link copied", seconds: 2 })) },
+    { label: "view on are.na", detail: false, disabled: !single, action: () => window.open(item.arenaUrl, "_blank", "noopener") },
+    { label: "copy link", keepsDetail: true, disabled: !single, action: () => navigator.clipboard?.writeText(item.arenaUrl).then(() => showToast({ message: "Link copied", seconds: 2 })) },
   ].filter(Boolean);
 }
 
 async function paneTransferFlow(pane, items, move) {
   if (!requireWriteAccess()) return;
   const store = paneStore(pane);
-  const list = items.filter((item) => !item._pending && item.kind !== "pending");
+  const list = items.filter(isConfirmed);
   if (!store || !list.length) return;
   const what = list.length === 1 ? `"${getFileTitle(list[0])}"` : `${list.length} items`;
   const target = await pickChannelDialog({
@@ -3167,7 +3288,7 @@ function applyBlockEverywhere(key, updated) {
   applyItemUpdate(key, updated);
   if (STATE.layoutMode !== "file" && typeof rerenderViewBlock === "function") {
     const block = STATE.blockById.get(String(updated.id));
-    if (block) rerenderViewBlock(block);
+    if (block && itemKey(block) === key) rerenderViewBlock(block);
   }
 }
 
@@ -3186,34 +3307,46 @@ function applyItemUpdate(key, updated) {
       renderStorePanes(store, { bodyOnly: true });
     }
   });
+  // Blocks and channels have separate id ranges; blockById is keyed by the
+  // bare id, so check the kind too before merging.
   const block = STATE.blockById.get(String(updated.id));
-  if (block) Object.assign(block, updated);
+  if (block && itemKey(block) === key) Object.assign(block, updated);
 }
 
-function addBlockFlow(pane) {
-  const store = paneStore(pane);
-  if (!canAddToStore(store)) return;
-  paneDialog({
-    title: `Add to "${store.info.title}"`,
+// Shared by File mode and the canvas views: ask for text or a URL to add.
+// Resolves with the trimmed value, or "" when cancelled.
+async function askBlockValue(channel) {
+  const values = await paneDialog({
+    title: `Add to "${channel.title}"`,
     note: "A URL becomes an image, link or embed block. Anything else becomes a text block.",
     fields: [{ name: "value", label: "text or url", type: "textarea", rows: 5, required: true }],
     submitLabel: "add",
-  }).then((values) => {
-    const value = values?.value?.trim();
-    if (value) createBlockFromValue(pane, value, undefined, value.slice(0, 80));
   });
+  return values?.value?.trim() || "";
+}
+
+// Shared: open the system file picker and hand over the chosen files.
+function pickFiles(onFiles) {
+  const input = paneEl("input");
+  input.type = "file";
+  input.multiple = true;
+  input.addEventListener("change", () => {
+    if (input.files?.length) onFiles(Array.from(input.files));
+  });
+  input.click();
+}
+
+async function addBlockFlow(pane) {
+  const store = paneStore(pane);
+  if (!canAddToStore(store)) return;
+  const value = await askBlockValue(store.info);
+  if (value) createBlockFromValue(pane, value, undefined, value.slice(0, 80));
 }
 
 function pickFilesFlow(pane) {
   const store = paneStore(pane);
   if (!canAddToStore(store)) return;
-  const input = paneEl("input");
-  input.type = "file";
-  input.multiple = true;
-  input.addEventListener("change", () => {
-    if (input.files?.length) uploadFiles(pane, input.files, undefined);
-  });
-  input.click();
+  pickFiles((files) => uploadFiles(pane, files, undefined));
 }
 
 const VISIBILITY_OPTIONS = [
@@ -3304,7 +3437,8 @@ function applyChannelUpdate(channelId, updated) {
       renderStorePanes(store);
     }
   });
-  applyItemUpdate(`Channel:${channelId}`, updated);
+  // Also redraws a channel card on the canvas (undo and redo included).
+  applyBlockEverywhere(`Channel:${channelId}`, updated);
   STATE.myChannels = null;
   if (String(STATE.currentChannelInfo?.id) === String(channelId)) {
     STATE.currentChannelInfo = { ...STATE.currentChannelInfo, ...updated };
@@ -3497,7 +3631,10 @@ function maybeLoadMore(paneId) {
   const store = paneStore(pane);
   if (!store || store.loading || !hasMorePages(store) || store.error) return;
   const body = PANES.paneEls.get(paneId)?.querySelector(".pane-body");
-  if (body && body.scrollTop + body.clientHeight > body.scrollHeight - 400) loadStorePage(store);
+  // A hidden pane (a background tab on phones) has no height and would
+  // otherwise count as "near the bottom" forever and load every page.
+  if (!body || body.clientHeight === 0) return;
+  if (body.scrollTop + body.clientHeight > body.scrollHeight - 400) loadStorePage(store);
 }
 
 // ---------------------------------------------------------------------------
@@ -3599,10 +3736,13 @@ function enterPanesMode(initialSlug = null) {
   addPanesListener(window, "drop", (event) => {
     if (!PANES.workspace.contains(event.target)) event.preventDefault();
   });
+  // The layout save is debounced: don't lose a last change to a reload.
+  addPanesListener(window, "pagehide", saveLayoutNow);
   addPanesListener(window, "online", () => {
     PANES.stores.forEach((store) => {
       if (store.error && allPanes().some((pane) => paneStore(pane) === store)) {
-        loadStorePage(store, { reset: !store.items.length });
+        if (store.errorWasReset || !store.items.length) reloadStore(store);
+        else loadStorePage(store);
       }
     });
   });
@@ -3621,13 +3761,14 @@ function exitPanesMode() {
   PANES.unsubscribeQueue?.();
   PANES.unsubscribeQueue = null;
   clearInterval(PANES.syncTimer);
-  clearTimeout(PANES.saveTimer);
-  localStorage.setItem(PANES_LAYOUT_KEY, serializeLayout());
+  saveLayoutNow();
   PANES.workspace?.remove();
   PANES.workspace = null;
   PANES.layoutEl = null;
   PANES.paneEls = new Map();
   PANES.selection = { paneId: null, keys: new Set(), anchorKey: null };
+  // Other modes can change channels meanwhile: start fresh on return.
+  PANES.stores = new Map();
   PANES.active = false;
   document.body.classList.remove("panes-mode", "pane-dragging", "pane-moving", "pane-resizing");
 }

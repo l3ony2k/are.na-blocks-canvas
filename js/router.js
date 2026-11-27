@@ -2,6 +2,9 @@ class Router {
   constructor() {
     this.currentSlug = null;
     this.isNavigating = false;
+    // The newest navigation asked for while one was loading; it runs next
+    // instead of being dropped.
+    this.queued = null;
     
     window.addEventListener('popstate', (event) => {
       if (event.state && event.state.slug) {
@@ -22,7 +25,10 @@ class Router {
   }
 
   async navigate(slug, addToHistory = true, forceRefresh = false) {
-    if (this.isNavigating) return;
+    if (this.isNavigating) {
+      this.queued = { slug, addToHistory, forceRefresh };
+      return;
+    }
     if (slug === this.currentSlug && !forceRefresh) return;
     
     this.isNavigating = true;
@@ -39,6 +45,14 @@ class Router {
       history.pushState({ slug }, '', `#${slug}`);
     }
 
+    const hideLoading = () => {
+      document.getElementById('loading-container').style.display = 'none';
+      document.getElementById('log-output').style.display = 'none';
+    };
+    // History is a nicety: a failing IndexedDB write mustn't fail a load.
+    const remember = (title, info) => arenaDB.addToHistory(slug, title, info)
+      .catch((error) => console.warn('Failed to save history:', error));
+
     try {
       document.getElementById('channel-slug-input').value = slug;
 
@@ -52,42 +66,40 @@ class Router {
       // loader fills STATE.currentChannelInfo itself.
       if (slug.startsWith('@') || slug.startsWith('!')) {
         if (slug.startsWith('@') && STATE.currentChannelInfo) {
-          await arenaDB.addToHistory(slug, STATE.currentChannelInfo.title);
+          await remember(STATE.currentChannelInfo.title);
         }
-        setTimeout(() => {
-          document.getElementById('loading-container').style.display = 'none';
-          document.getElementById('log-output').style.display = 'none';
-        }, 500);
       } else {
-        const channelInfo = await fetchChannelInfo(slug);
+        // The canvas load already fetched the channel; File mode's pane
+        // fetches its own, so only ask again when nothing matches.
+        const known = STATE.currentChannelInfo;
+        const channelInfo = known?.id && known.slug === slug ? known : await fetchChannelInfo(slug);
         if (channelInfo) {
           STATE.currentChannelInfo = channelInfo;
           document.title = `${channelInfo.title || slug} | are.na blocks canvas`;
           if (typeof updateChannelInputDisplay === 'function') {
             updateChannelInputDisplay();
           }
-          await arenaDB.addToHistory(slug, channelInfo.title, channelInfo);
+          await remember(channelInfo.title, channelInfo);
           STATE.recentChannels = null;
           if (typeof loadRecentChannels === 'function') {
             loadRecentChannels(true).catch(() => {});
           }
-          setTimeout(() => {
-            document.getElementById('loading-container').style.display = 'none';
-            document.getElementById('log-output').style.display = 'none';
-          }, 500);
-        } else if (STATE.layoutMode === 'file') {
-          // The pane shows its own load error.
-          document.getElementById('loading-container').style.display = 'none';
-          document.getElementById('log-output').style.display = 'none';
         }
+        // No info: the canvas shows its own error toast and a pane its own
+        // error state.
       }
     } catch (error) {
       console.error('Navigation error:', error);
-      outputLog(`[Error] Failed to load channel: ${error.message}`);
-      document.getElementById('loading-container').style.display = 'none';
-      document.getElementById('log-output').style.display = 'block';
+      showToast({ message: `Couldn't open "${slug}": ${error.message}`, seconds: 6 });
     } finally {
+      // Whatever happened, the loading overlay goes away.
+      setTimeout(hideLoading, 500);
       this.isNavigating = false;
+      const next = this.queued;
+      this.queued = null;
+      if (next && (next.slug !== this.currentSlug || next.forceRefresh)) {
+        this.navigate(next.slug, next.addToHistory, next.forceRefresh);
+      }
     }
   }
 

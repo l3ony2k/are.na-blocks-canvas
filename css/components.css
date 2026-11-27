@@ -399,8 +399,7 @@
 #goto-button,
 #tile-button,
 #theme-toggle,
-#more-button,
-.more-menu button {
+#more-button {
     height: 24px;
     padding: 0 5px;
     background-color: var(--button-bg);
@@ -422,13 +421,8 @@
 #goto-button:hover,
 #tile-button:hover,
 #theme-toggle:hover,
-#more-button:hover,
-.more-menu button:hover {
+#more-button:hover {
     background-color: var(--button-hover);
-}
-
-#header-bar-placeholder {
-    width: 50px;
 }
 
 #log-output {
@@ -1111,10 +1105,6 @@ a.detail-action-button:hover {
     color: var(--link-color);
 }
 
-.mobile-only {
-    display: none;
-}
-
 #more-button,
 #more-menu {
     display: none;
@@ -1230,7 +1220,6 @@ a.detail-action-button:hover {
         #tile-button,
         #theme-toggle,
         #more-button,
-        .more-menu button,
         #app-toast .toast-dismiss,
         #user-detail-avatar,
         .detail-action-button,
@@ -1250,8 +1239,7 @@ a.detail-action-button:hover {
             #tile-button,
             #theme-toggle,
             #more-button,
-            .more-menu button,
-            #app-toast .toast-dismiss,
+                #app-toast .toast-dismiss,
             #user-detail-avatar,
             .detail-action-button,
             #login-token-input,

@@ -83,6 +83,9 @@ const arenaAPI = (() => {
   // 429 before retrying.
   const WRITE_SPACING_MS = 120;
   const WRITE_MAX_RETRIES = 4;
+  // A write that never answers would hold up every later write (and undo).
+  // It isn't retried: it may have gone through.
+  const WRITE_TIMEOUT_MS = 30000;
   const writeQueue = {
     pending: [],
     running: false,
@@ -144,14 +147,21 @@ const arenaAPI = (() => {
         await delay(writeQueue.pausedUntil - Date.now());
         writeQueue.pausedUntil = 0;
         let response;
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), WRITE_TIMEOUT_MS);
         try {
           response = await fetch(`${BASE_URL}${job.path}`, {
             ...job.options,
-            headers: buildHeaders(job.options.headers)
+            headers: buildHeaders(job.options.headers),
+            signal: controller.signal
           });
         } catch (error) {
-          job.reject(error);
+          job.reject(error.name === 'AbortError'
+            ? Object.assign(new Error("Are.na didn't answer in time, so this change may or may not have been saved"), { timeout: true })
+            : error);
           break;
+        } finally {
+          clearTimeout(timer);
         }
         const limit = readRateLimit(response);
         if (response.status === 429 && attempt < WRITE_MAX_RETRIES) {
@@ -160,7 +170,10 @@ const arenaAPI = (() => {
           notifyWriteQueue();
           continue;
         }
-        if (limit.bucket.startsWith('write') && Number.isFinite(limit.remaining) && limit.remaining <= 1) {
+        if (response.status === 429) {
+          // Out of retries: the bucket is still empty, so hold the next job.
+          writeQueue.pausedUntil = pauseUntilFromLimit(limit, 30000);
+        } else if (limit.bucket.startsWith('write') && Number.isFinite(limit.remaining) && limit.remaining <= 1) {
           writeQueue.pausedUntil = pauseUntilFromLimit(limit, 30000);
         }
         job.resolve(response);
@@ -430,34 +443,29 @@ const arenaAPI = (() => {
       });
     }
 
-    const remainingPages = [];
-    for (let page = 2; page <= (firstPage.meta.total_pages || 1); page += 1) {
-      remainingPages.push(
-        getChannelContentsPage(id, page, per, sort)
-          .then(result => ({ page, result }))
-      );
-    }
-
-    const settled = await Promise.allSettled(remainingPages);
+    // At most a few pages at a time: firing them all at once (20 for a
+    // 2,000-block channel) runs into the rate limit and leaves gaps.
+    const PAGE_CONCURRENCY = 4;
+    const remaining = [];
+    for (let page = 2; page <= (firstPage.meta.total_pages || 1); page += 1) remaining.push(page);
     const pageErrors = [];
-
-    settled.forEach(entry => {
-      if (entry.status === 'fulfilled') {
-        pages[entry.value.page - 1] = entry.value.result;
-        loaded += entry.value.result.data.length;
-
-        if (onPageLoaded) {
-          onPageLoaded({
-            page: entry.value.page,
-            loaded,
-            pageCount: entry.value.result.data.length,
-            total: firstPage.meta.total_count
-          });
+    let cursor = 0;
+    const worker = async () => {
+      while (cursor < remaining.length) {
+        const page = remaining[cursor++];
+        try {
+          const result = await getChannelContentsPage(id, page, per, sort);
+          pages[page - 1] = result;
+          loaded += result.data.length;
+          if (onPageLoaded) {
+            onPageLoaded({ page, loaded, pageCount: result.data.length, total: firstPage.meta.total_count });
+          }
+        } catch (error) {
+          pageErrors.push(error);
         }
-      } else {
-        pageErrors.push(entry.reason);
       }
-    });
+    };
+    await Promise.all(Array.from({ length: Math.min(PAGE_CONCURRENCY, remaining.length) }, worker));
 
     const orderedPages = pages.filter(Boolean).sort((left, right) => {
       return left.meta.current_page - right.meta.current_page;
@@ -505,9 +513,8 @@ const arenaAPI = (() => {
   }
 
   // Channels created by a user; when authenticated as that user this
-  // includes private channels. Note: the API currently inverts the
-  // updated_at sort semantics on this endpoint (desc returns oldest first),
-  // so ask for "asc" and additionally sort client-side, newest first.
+  // includes private channels. Asks for the most recently updated first
+  // (updated_at_desc), so the first page holds the channels in use now.
   async function getUserChannelsPage(userId, page = 1, per = 100) {
     const params = new URLSearchParams({
       page: String(page),
@@ -726,6 +733,10 @@ const arenaAPI = (() => {
         }
       };
       xhr.onerror = () => reject(new Error('Upload blocked by the network or by S3 (CORS)'));
+      // Without a limit a stalled upload would hold its history entry (and
+      // with it undo) forever.
+      xhr.timeout = 10 * 60 * 1000;
+      xhr.ontimeout = () => reject(Object.assign(new Error('Upload timed out'), { timeout: true }));
       xhr.onabort = () => reject(Object.assign(new Error('Upload cancelled'), { cancelled: true }));
       if (signal) {
         if (signal.aborted) {
