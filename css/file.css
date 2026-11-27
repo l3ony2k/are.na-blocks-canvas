@@ -4,7 +4,7 @@
   min-width: 190px;
   background: var(--header-bg);
   border: 1px solid var(--header-border);
-  box-shadow: 3px 3px 6px rgba(0, 0, 0, 0.25);
+  box-shadow: var(--shadow);
   z-index: 10005;
 }
 
@@ -143,7 +143,7 @@
   flex-direction: column;
   background: var(--header-bg);
   border: 1px solid var(--header-border);
-  box-shadow: 3px 3px 6px rgba(0, 0, 0, 0.25);
+  box-shadow: var(--shadow);
   font-size: 14px;
 }
 
@@ -204,7 +204,7 @@
   padding: 0;
   background: var(--detail-bg);
   border: 2px solid var(--block-border);
-  box-shadow: 3px 3px 5px rgba(0, 0, 0, 0.3);
+  box-shadow: var(--shadow-strong);
   cursor: default;
   overflow: hidden;
 }
@@ -335,7 +335,7 @@
   overflow: auto;
   background: var(--block-bg);
   border: 2px solid var(--block-border);
-  box-shadow: 3px 3px 5px rgba(0, 0, 0, 0.3);
+  box-shadow: var(--shadow-strong);
 }
 
 .file-table {
