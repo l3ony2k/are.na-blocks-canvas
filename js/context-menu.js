@@ -73,10 +73,12 @@ function viewBlockMenu(block, element) {
       : { label: "open details", detail: false, action: () => showDetailView({ currentTarget: element }) },
     { label: "edit…", disabled: !canEditItem(block), action: () => editViewBlock(block) },
     "-",
+    // The writes are File mode's (panes.js); they drop a moved or removed
+    // block from this view and reload it after a failure.
     // The detail view has its own "+ Connect..." button.
-    { label: "connect to channel…", detail: false, action: () => connectViewBlockFlow(block, { move: false }) },
-    { label: "move to channel…", disabled: !inChannel, action: () => connectViewBlockFlow(block, { move: true }) },
-    { label: "remove from channel", danger: true, disabled: !inChannel, action: () => removeViewBlock(block) },
+    { label: "connect to channel…", detail: false, action: () => pickAndTransfer([block], { source: channel, move: false }) },
+    { label: "move to channel…", disabled: !inChannel, action: () => pickAndTransfer([block], { source: channel, move: true }) },
+    { label: "remove from channel", danger: true, disabled: !inChannel, action: () => removeFromChannel([block], channel) },
     "-",
     { label: "view on are.na", detail: false, disabled: !block.arenaUrl, action: () => window.open(block.arenaUrl, "_blank", "noopener") },
     {
@@ -90,7 +92,7 @@ function viewBlockMenu(block, element) {
 
 function viewBackgroundMenu() {
   const channel = viewChannel();
-  const loggedIn = typeof isLoggedIn === "function" && isLoggedIn();
+  const loggedIn = signedIn();
   const canAdd = Boolean(channel) && channel.can?.add_to !== false;
   const arrange = STATE.layoutMode === "canvas"
     ? [{ label: "tidy up", action: tidyUpCanvas }, { label: "shuffle", action: shuffleCanvas }, "-"]
@@ -123,7 +125,7 @@ function rerenderViewBlock(block) {
   if (STATE.layoutMode === "flow") {
     rebuildFlowView();
   } else {
-    document.querySelectorAll(`.block[data-block-id="${CSS.escape(String(block.id))}"]:not([data-flow-instance])`)
+    document.querySelectorAll(`.block[data-block-id="${CSS.escape(String(block.id))}"]`)
       .forEach((element) => bindBlockElement(element, block));
   }
 }
@@ -137,7 +139,7 @@ function dropBlockFromView(block) {
   if (STATE.layoutMode === "flow") {
     rebuildFlowView();
   } else {
-    document.querySelectorAll(`.block[data-block-id="${CSS.escape(id)}"]:not([data-flow-instance])`).forEach((element) => {
+    document.querySelectorAll(`.block[data-block-id="${CSS.escape(id)}"]`).forEach((element) => {
       element._imageObserver?.disconnect();
       element.remove();
     });
@@ -165,123 +167,14 @@ function editViewChannel(channel) {
   return editChannelFlow(null, channel);
 }
 
-async function removeViewBlock(block) {
-  if (!requireWriteAccess()) return;
-  const channel = viewChannel();
-  if (!channel || block.connection?.id == null) return;
-  if (!(await confirmRemoval([block], channel))) return;
-  const entry = beginHistoryEntry(`removed "${getFileTitle(block)}" from "${channel.title || "channel"}"`);
-  const facts = [connectionFact(block, channel)];
-  dropBlockFromView(block);
-  markSlugDirty(channel.slug);
-  try {
-    await disconnectFacts(facts);
-  } catch (error) {
-    entry.abort();
-    showToast({ message: paneErrorMessage(error, "Remove"), seconds: 6 });
-    reloadView();
-    return;
-  }
-  entry.commit({ ...removalSteps(facts), message: `Removed from "${channel.title || "channel"}"` });
-}
-
-// Ask for a channel (with suggestions from your channels) and resolve it.
-async function pickChannelDialog({ title, note, submitLabel }) {
-  const values = await paneDialog({
-    title,
-    note,
-    fields: [{ name: "channel", label: "channel", placeholder: "type to search your channels, or paste a slug or url", required: true }],
-    submitLabel,
-    setup: (inputs, form) => attachChannelSuggest(inputs.channel, {
-      openOnFocus: true,
-      onPick: () => form.requestSubmit(),
-    }),
-  });
-  closeChannelSuggest();
-  const slug = parseSlugInput(values?.channel || "");
-  if (!slug) return null;
-  if (slug.startsWith("@") || slug.startsWith("!")) {
-    showToast({ message: "Pick a channel, not a user or feed", seconds: 4 });
-    return null;
-  }
-  try {
-    return await arenaAPI.getChannel(slug);
-  } catch (error) {
-    showToast({ message: `Couldn't find channel "${slug}"`, seconds: 5 });
-    return null;
-  }
-}
-
-// Connect (copy) a block to another channel, or move it there (connect, then
-// disconnect from the open channel).
-async function connectViewBlockFlow(block, { move }) {
-  if (!requireWriteAccess()) return;
-  const source = viewChannel();
-  const target = await pickChannelDialog({
-    title: move ? "Move to channel" : "Connect to channel",
-    note: move
-      ? `Adds "${getFileTitle(block)}" to the channel you pick and removes it from "${source?.title || "this channel"}".`
-      : `Adds "${getFileTitle(block)}" to the channel you pick. It stays here too.`,
-    submitLabel: move ? "move" : "connect",
-  });
-  if (!target) return;
-  if (source && String(target.id) === String(source.id)) {
-    showToast({ message: "It's already in this channel", seconds: 3 });
-    return;
-  }
-  if (block.kind === "channel" && String(block.id) === String(target.id)) {
-    showToast({ message: "A channel can't be connected to itself", seconds: 3 });
-    return;
-  }
-  if (refuseIfCantAddTo(target)) return;
-
-  // The channel picker named the block and both channels, so it is the
-  // confirmation for a move too.
-  const verb = move ? "moved" : "connected";
-  const entry = beginHistoryEntry(`${verb} "${getFileTitle(block)}" to "${target.title}"`);
-  const targetFacts = [];
-  const sourceFacts = move && source ? [connectionFact(block, source)] : [];
-  try {
-    const created = await arenaAPI.createConnection(block.id, target.id, connectableType(block));
-    targetFacts.push(connectionFact(block, target, { id: created.id, position: null }));
-    markSlugDirty(target.slug);
-  } catch (error) {
-    entry.abort();
-    showToast({ message: paneErrorMessage(error, move ? "Move" : "Connect"), seconds: 6 });
-    return;
-  }
-
-  if (!sourceFacts.length) {
-    entry.commit({ ...additionSteps(targetFacts), message: `Connected to "${target.title}"` });
-    return;
-  }
-
-  try {
-    await disconnectFacts(sourceFacts);
-  } catch (error) {
-    // It got connected; that part stays undoable, under an honest label.
-    entry.label = `connected "${getFileTitle(block)}" to "${target.title}"`;
-    entry.commit({ ...additionSteps(targetFacts), message: entry.label });
-    showToast({ message: `Added to "${target.title}" but couldn't remove it here. ${paneErrorMessage(error, "Remove")}`, seconds: 8 });
-    return;
-  }
-  dropBlockFromView(block);
-  markSlugDirty(source.slug);
-  entry.commit({ ...moveSteps(sourceFacts, targetFacts), message: `Moved to "${target.title}"` });
-}
-
 async function addToViewFlow(channel) {
   if (!channel || !requireWriteAccess() || refuseIfCantAddTo(channel)) return;
   const value = await askBlockValue(channel);
   if (!value) return;
-  const entry = beginHistoryEntry(`added "${value.slice(0, 40)}" to "${channel.title}"`);
   try {
-    const block = await arenaAPI.createBlock(value, channel.id);
-    markSlugDirty(channel.slug);
-    entry.commit({ ...additionSteps([connectionFact(block, channel, { id: null })]), message: `Added to "${channel.title}"` });
+    await addBlockToChannel(channel, value);
     reloadView();
   } catch (error) {
-    entry.abort();
     showToast({ message: paneErrorMessage(error, "Add"), seconds: 6 });
   }
 }
@@ -291,59 +184,37 @@ function uploadToViewFlow(channel) {
   pickFiles((files) => uploadFilesToView(channel, files));
 }
 
-// Same presign → S3 → create-block steps as File mode, with progress in a
-// toast instead of placeholder cards; the view reloads once at the end.
+// Progress shows in a toast instead of placeholder cards; the view reloads
+// once at the end.
 async function uploadFilesToView(channel, fileList) {
   const files = fileList.filter((file) => file.size > 0);
   if (!files.length) return;
-  const entry = beginHistoryEntry(`added ${files.length === 1 ? `"${files[0].name}"` : `${files.length} files`} to "${channel.title}"`);
-  const createdFacts = [];
+  const name = files.length === 1 ? files[0].name : `${files.length} files`;
   const progress = new Array(files.length).fill(0);
   const report = () => {
     const percent = Math.round((progress.reduce((sum, value) => sum + value, 0) / files.length) * 100);
-    showToast({ message: `Uploading ${files.length === 1 ? files[0].name : `${files.length} files`}… ${percent}%`, seconds: 600 });
+    showToast({ message: `Uploading ${name}… ${percent}%`, seconds: 600 });
   };
+  const summary = ({ added, total, failures }) => (failures.length
+    ? `Added ${added} of ${total}. ${failures[0]}`
+    : `Added ${added} ${added === 1 ? "file" : "files"}`);
   report();
-  let added = 0;
-  const failures = [];
-  for (let start = 0; start < files.length; start += 50) {
-    const chunk = files.slice(start, start + 50);
-    let presigned;
-    try {
-      presigned = await arenaAPI.presignUploads(chunk);
-    } catch (error) {
-      failures.push(paneErrorMessage(error, "Upload"));
-      continue;
-    }
-    await Promise.all(chunk.map(async (file, index) => {
-      const slot = start + index;
-      try {
-        if (!presigned[index]) throw new Error("No upload URL");
-        const url = await arenaAPI.uploadToPresignedUrl(presigned[index], file, (value) => {
-          progress[slot] = value * 0.9;
-          report();
-        });
-        const block = await arenaAPI.createBlock(url, channel.id, { title: file.name });
-        createdFacts.push(connectionFact(block, channel, { id: null }));
-        progress[slot] = 1;
-        added += 1;
-        report();
-      } catch (error) {
-        progress[slot] = 1;
-        failures.push(`${file.name}: ${paneErrorMessage(error, "Upload")}`);
-      }
-    }));
-  }
-  markSlugDirty(channel.slug);
-  const summary = failures.length
-    ? `Added ${added} of ${files.length}. ${failures[0]}`
-    : `Added ${added} ${added === 1 ? "file" : "files"}`;
-  if (createdFacts.length) entry.commit({ ...additionSteps(createdFacts), message: summary });
-  else {
-    entry.abort();
-    showToast({ message: summary, seconds: 8 });
-  }
-  if (added) reloadView();
+  const result = await uploadFilesToChannel(channel, files, {
+    progress: (index, fraction) => {
+      progress[index] = fraction * 0.9;
+      report();
+    },
+    created: (index) => {
+      progress[index] = 1;
+      report();
+    },
+    failed: (index) => {
+      progress[index] = 1;
+    },
+    message: summary,
+  });
+  if (result.added) reloadView();
+  else showToast({ message: summary(result), seconds: 8 });
 }
 
 document.addEventListener("contextmenu", handleViewContextMenu);

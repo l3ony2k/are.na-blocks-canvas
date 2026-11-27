@@ -249,7 +249,8 @@ async function findConnectionId(fact) {
 }
 
 // Drop disconnected items from what's on screen right away; the refresh that
-// follows brings back anything reconnected.
+// follows brings back anything reconnected. File mode takes them out of its
+// loaded panes; a canvas view drops the blocks if it shows that channel.
 function hideFactsLocally(facts) {
   const byChannel = new Map();
   facts.forEach((fact) => {
@@ -257,13 +258,19 @@ function hideFactsLocally(facts) {
     byChannel.get(fact.channelId).add(factKey(fact));
   });
   byChannel.forEach((keys, channelId) => removeKeysLocally(channelId, keys));
+  if (STATE.layoutMode === "file") return;
+  facts.forEach((fact) => {
+    if (String(viewChannel()?.id) !== String(fact.channelId)) return;
+    const shown = STATE.allFetchedBlocks.find((block) => String(block.id) === String(fact.blockId));
+    if (shown) dropBlockFromView(shown);
+  });
 }
 
-// Reload every view of the channels these facts touch, and forget caches.
-function refreshFactChannels(facts) {
-  const channels = new Map();
-  facts.forEach((fact) => channels.set(String(fact.channelId), fact.slug));
-  channels.forEach((slug, channelId) => {
+// Reload every view of these channels ({ id, slug }), and forget caches.
+function reloadChannels(channels) {
+  const slugs = new Map();
+  channels.forEach((channel) => slugs.set(String(channel.id), channel.slug));
+  slugs.forEach((slug, channelId) => {
     if (slug) markSlugDirty(slug);
     if (STATE.layoutMode === "file") {
       reloadChannelStores(channelId);
@@ -271,6 +278,10 @@ function refreshFactChannels(facts) {
       reloadView();
     }
   });
+}
+
+function refreshFactChannels(facts) {
+  reloadChannels(facts.map((fact) => ({ id: fact.channelId, slug: fact.slug })));
 }
 
 // Entry steps for "these connections were removed" (remove, and the source
@@ -338,7 +349,7 @@ function confirmRemoval(items, channel) {
 
 function confirmMove(items, source, target) {
   return confirmAction({
-    title: `Move ${describeItems(items)} to "${target.title || "channel"}"?`,
+    title: `Move ${describeItems(items)} to "${channelName(target)}"?`,
     note: `${items.length === 1 ? "It" : "They"} will be removed from "${source.title || "this channel"}". You can undo this${UNDO_HINT}.`,
     confirmLabel: "move",
   });

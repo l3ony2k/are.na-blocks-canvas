@@ -148,8 +148,37 @@ function paneErrorMessage(error, verb) {
   return `${verb} failed: ${error?.message || error}`;
 }
 
+// account.js may not have loaded (or failed to): count that as logged out.
+function signedIn() {
+  return typeof isLoggedIn === "function" && isLoggedIn();
+}
+
+// "@user" pages and the "!feed" are read-only lists, everything else is a channel.
+function slugKind(slug) {
+  return slug.startsWith("@") ? "user" : slug.startsWith("!") ? "feed" : "channel";
+}
+
+function channelName(channel) {
+  return channel.title || "channel";
+}
+
+function itemsNoun(count) {
+  return count === 1 ? "1 item" : `${count} items`;
+}
+
+// A connection you just made, until a reload brings the real one.
+function freshConnection(position = null) {
+  const me = STATE.currentUser;
+  return {
+    id: null,
+    position,
+    connectedAt: new Date().toISOString(),
+    connectedBy: me ? { id: me.id, name: me.name, slug: me.slug } : null,
+  };
+}
+
 function requireWriteAccess() {
-  if (typeof isLoggedIn === "function" && isLoggedIn()) return true;
+  if (signedIn()) return true;
   showToast({
     message: "Log in with a write-scope token to change channels",
     actionLabel: "log in",
@@ -183,6 +212,11 @@ function createPaneNode(slug = null) {
     back: [],
     fwd: [],
   };
+}
+
+// Split ids share the counter with panes ("s3", "p4").
+function splitNode(dir, a, b) {
+  return { type: "split", id: `s${PANES.nextId++}`, dir, ratio: 0.5, a, b };
 }
 
 function walkPanes(node, fn) {
@@ -300,16 +334,17 @@ function getStoreFor(slug, sort) {
   const key = `${slug}|${sort}`;
   let store = PANES.stores.get(key);
   if (!store) {
+    // channel: editable contents; user: someone's channel list; feed: your
+    // feed. Only channels take writes.
+    const kind = slugKind(slug);
     store = {
       key,
       slug,
       sort,
-      // channel: editable contents; user: someone's channel list; feed: your
-      // feed. Only channels take writes.
-      kind: slug.startsWith("@") ? "user" : slug.startsWith("!") ? "feed" : "channel",
-      isUser: slug.startsWith("@"),
-      isFeed: slug.startsWith("!"),
-      readOnly: slug.startsWith("@") || slug.startsWith("!"),
+      kind,
+      isUser: kind === "user",
+      isFeed: kind === "feed",
+      readOnly: kind !== "channel",
       info: null,
       items: [],
       meta: null,
@@ -428,7 +463,7 @@ async function loadStorePage(store, options = {}) {
     if (store.isFeed) {
       // Your feed: one request for the latest activity (the API pages feeds
       // by cursor, so this view shows the newest 100 and stops there).
-      if (typeof isLoggedIn !== "function" || !isLoggedIn()) {
+      if (!signedIn()) {
         throw Object.assign(new Error("Log in to see your feed"), { status: 401 });
       }
       const items = await arenaAPI.getFeedItems(100);
@@ -796,6 +831,19 @@ function closeChannelSuggest() {
   paneSuggest?.close();
 }
 
+// A channel list row: the title (coloured by visibility) and "N blocks ·
+// <time>", for the suggestions and the empty pane's lists.
+function appendChannelRow(row, channel, time, [titleClass, countClass]) {
+  const title = paneEl("span", titleClass, channel.title || channel.slug || "Untitled Channel");
+  const visibilityClass = getVisibilityClass(channel.visibility);
+  if (visibilityClass) title.classList.add(visibilityClass);
+  const parts = [];
+  if (Number.isFinite(channel.counts?.contents)) parts.push(`${channel.counts.contents} blocks`);
+  const ago = time ? formatRelativeTime(time) : "";
+  if (ago) parts.push(ago);
+  row.append(title, paneEl("span", countClass, parts.join(" · ")));
+}
+
 function attachChannelSuggest(input, { openOnFocus = false, onPick }) {
   let dropdown = null;
   let filterActive = false;
@@ -825,7 +873,7 @@ function attachChannelSuggest(input, { openOnFocus = false, onPick }) {
     activeIndex = -1;
     const filter = filterActive ? input.value.trim().toLowerCase() : "";
     const groups = [];
-    if (typeof isLoggedIn === "function" && isLoggedIn()) {
+    if (signedIn()) {
       groups.push(["your channels", STATE.myChannels], ["following", STATE.followingChannels]);
     }
     groups.push(["recent", STATE.recentChannels]);
@@ -846,13 +894,7 @@ function attachChannelSuggest(input, { openOnFocus = false, onPick }) {
         const row = paneEl("button", "channel-dropdown-item");
         row.type = "button";
         row.dataset.slug = channel.slug || String(channel.id);
-        const title = paneEl("span", "channel-dropdown-title", channel.title || channel.slug || "Untitled Channel");
-        const visibilityClass = getVisibilityClass(channel.visibility);
-        if (visibilityClass) title.classList.add(visibilityClass);
-        const parts = [];
-        if (channel.counts?.contents != null) parts.push(`${channel.counts.contents} blocks`);
-        if (label === "recent" && channel.visitedAt) parts.push(formatRelativeTime(channel.visitedAt));
-        row.append(title, paneEl("span", "channel-dropdown-count", parts.join(" · ")));
+        appendChannelRow(row, channel, label === "recent" ? channel.visitedAt : null, ["channel-dropdown-title", "channel-dropdown-count"]);
         row.addEventListener("click", () => pick(row.dataset.slug));
         dropdown.appendChild(row);
       });
@@ -873,7 +915,7 @@ function attachChannelSuggest(input, { openOnFocus = false, onPick }) {
     paneSuggest = { input, close };
     render();
     const loads = [typeof loadRecentChannels === "function" ? loadRecentChannels() : null];
-    if (typeof isLoggedIn === "function" && isLoggedIn()) loads.push(loadMyChannels(), loadFollowingChannels());
+    if (signedIn()) loads.push(loadMyChannels(), loadFollowingChannels());
     Promise.allSettled(loads).then(() => {
       settled = true;
       render();
@@ -954,15 +996,7 @@ function renderPaneBody(pane) {
   let items;
   let container;
   if (list) {
-    // File mode's table inside a framed box; the pane body is the scroller.
-    items = paneEl("div", "pane-items pane-items-list");
-    const frame = paneEl("div", "file-list-scroller pane-list-box");
-    const table = paneEl("table", `file-table file-table-${pane.size}`);
-    table.append(createFileTableColumns(), createPaneTableHeader(pane, store));
-    container = paneEl("tbody");
-    table.appendChild(container);
-    frame.appendChild(table);
-    items.appendChild(frame);
+    ({ items, tbody: container } = buildPaneTable(pane, store));
   } else {
     items = paneEl("div", `pane-items pane-items-grid file-grid file-grid-${pane.size}`);
     container = items;
@@ -1019,7 +1053,7 @@ function paneStateBox({ title, hint, actions = [], tone = "" }) {
 function describeLoadError(store) {
   const error = store.error || {};
   const status = error.status;
-  const loggedIn = typeof isLoggedIn === "function" && isLoggedIn();
+  const loggedIn = signedIn();
   const what = store.isUser ? "this user" : store.isFeed ? "your feed" : "this channel";
   if (error.network || error.timeout || navigator.onLine === false) {
     return navigator.onLine === false
@@ -1064,7 +1098,7 @@ function buildPaneEmptyState(pane, store) {
   if (store.isFeed) {
     return paneStateBox({ title: "Your feed is empty", hint: "Follow people and channels on Are.na and their activity shows up here." });
   }
-  const loggedIn = typeof isLoggedIn === "function" && isLoggedIn();
+  const loggedIn = signedIn();
   const canAdd = loggedIn && store.info?.can?.add_to !== false;
   return paneStateBox({
     title: "This channel is empty",
@@ -1095,15 +1129,23 @@ function buildPaneFooter(pane, store) {
   return footer;
 }
 
+// File mode's table inside a framed box; the pane body is the scroller.
+function buildPaneTable(pane, store) {
+  const items = paneEl("div", "pane-items pane-items-list");
+  const frame = paneEl("div", "file-list-scroller pane-list-box");
+  const table = paneEl("table", `file-table file-table-${pane.size}`);
+  const tbody = paneEl("tbody");
+  table.append(createFileTableColumns(), createPaneTableHeader(pane, store), tbody);
+  frame.appendChild(table);
+  items.appendChild(frame);
+  return { items, tbody };
+}
+
 function buildPaneSkeleton(pane, store) {
   const wrap = paneEl("div", "pane-skeleton");
   wrap.setAttribute("aria-label", `Loading ${store.info?.title || store.slug}`);
   if (pane.view === "list") {
-    const items = paneEl("div", "pane-items pane-items-list");
-    const box = paneEl("div", "file-list-scroller pane-list-box");
-    const table = paneEl("table", `file-table file-table-${pane.size}`);
-    table.append(createFileTableColumns(), createPaneTableHeader(pane, store));
-    const tbody = paneEl("tbody");
+    const { items, tbody } = buildPaneTable(pane, store);
     for (let index = 0; index < 10; index += 1) {
       const row = paneEl("tr", "file-row");
       const thumb = paneEl("td", "file-thumbnail-cell");
@@ -1118,9 +1160,6 @@ function buildPaneSkeleton(pane, store) {
       });
       tbody.appendChild(row);
     }
-    table.appendChild(tbody);
-    box.appendChild(table);
-    items.appendChild(box);
     wrap.appendChild(items);
   } else {
     const grid = paneEl("div", `pane-items file-grid file-grid-${pane.size}`);
@@ -1285,7 +1324,7 @@ function createPaneTableHeader(pane, store) {
 // "your channels" (newest update first, with load more) and "recent".
 function renderPickerLists(pane, lists, settled = false) {
   lists.replaceChildren();
-  const loggedIn = typeof isLoggedIn === "function" && isLoggedIn();
+  const loggedIn = signedIn();
 
   const addSection = (label, cache, { when, emptyText, loadMore, limit }) => {
     const section = paneEl("div", "pane-picker-section");
@@ -1302,14 +1341,7 @@ function renderPickerLists(pane, lists, settled = false) {
     }
     items.slice(0, limit || items.length).forEach((channel) => {
       const row = paneButton("", `Open ${channel.title || channel.slug}`, () => openInPane(pane, channel.slug), "pane-picker-row");
-      const name = paneEl("span", "pane-picker-name", channel.title || channel.slug);
-      const visibilityClass = getVisibilityClass(channel.visibility);
-      if (visibilityClass) name.classList.add(visibilityClass);
-      const parts = [];
-      if (Number.isFinite(channel.counts?.contents)) parts.push(`${channel.counts.contents} blocks`);
-      const time = formatRelativeTime(channel[when]);
-      if (time) parts.push(time);
-      row.append(name, paneEl("span", "pane-picker-count", parts.join(" · ")));
+      appendChannelRow(row, channel, channel[when], ["pane-picker-name", "pane-picker-count"]);
       section.appendChild(row);
     });
 
@@ -1371,7 +1403,7 @@ function buildPanePicker(pane) {
   if (STATE.currentUser?.slug) {
     actions.appendChild(paneButton("my channels", "Browse your channels", () => openInPane(pane, `@${STATE.currentUser.slug}`)));
   }
-  if (typeof isLoggedIn === "function" && isLoggedIn()) {
+  if (signedIn()) {
     actions.appendChild(paneButton("your feed", "Open your feed", () => openInPane(pane, "!feed")));
   }
   picker.appendChild(actions);
@@ -1383,7 +1415,7 @@ function buildPanePicker(pane) {
   // Re-draw once the caches load. A cache that is still loading (the top bar
   // may have started it) is awaited too, not skipped.
   const loads = [];
-  if (typeof isLoggedIn === "function" && isLoggedIn()) loads.push(loadMyChannels());
+  if (signedIn()) loads.push(loadMyChannels());
   if (typeof loadRecentChannels === "function") loads.push(loadRecentChannels());
   Promise.allSettled(loads).then(() => {
     if (lists.isConnected) renderPickerLists(pane, lists, true);
@@ -1414,8 +1446,9 @@ function updateFocusClasses() {
   PANES.paneEls.forEach((element, id) => {
     element.classList.toggle("focused", id === PANES.focusedId);
   });
+  const panes = allPanes();
   PANES.workspace?.querySelectorAll(".pane-tab").forEach((tab, index) => {
-    tab.classList.toggle("active", allPanes()[index]?.id === PANES.focusedId);
+    tab.classList.toggle("active", panes[index]?.id === PANES.focusedId);
   });
 }
 
@@ -1458,19 +1491,24 @@ function syncHeaderWithFocusedPane() {
 // Pane operations
 // ---------------------------------------------------------------------------
 
+// Leaving the pane's channel: it becomes the newest "back" entry (20 kept).
+function rememberPaneSlug(pane) {
+  if (!pane.slug) return;
+  pane.back.push(pane.slug);
+  pane.back = pane.back.slice(-20);
+  pane.fwd = [];
+}
+
 function openInPane(pane, slug, options = {}) {
   if (!pane || !slug) return;
   if (pane.slug === slug && !options.force) {
     renderPane(pane);
     return;
   }
-  if (pane.slug && options.history !== false) {
-    pane.back.push(pane.slug);
-    pane.back = pane.back.slice(-20);
-    pane.fwd = [];
-  }
+  if (options.history !== false) rememberPaneSlug(pane);
   pane.slug = slug;
-  if (slug.startsWith("@") || slug.startsWith("!")) pane.sort = "position";
+  const kind = slugKind(slug);
+  if (kind !== "channel") pane.sort = "position";
   if (PANES.selection.paneId === pane.id) clearSelection();
   const store = paneStore(pane);
   renderPane(pane);
@@ -1481,7 +1519,7 @@ function openInPane(pane, slug, options = {}) {
   renderPaneTabs();
   saveLayout();
   if (pane.id === PANES.focusedId) syncHeaderWithFocusedPane();
-  if (!slug.startsWith("@") && !slug.startsWith("!")) {
+  if (kind === "channel") {
     arenaDB.addToHistory(slug, store.info?.title || slug, store.info || null).catch(() => {});
   }
 }
@@ -1504,8 +1542,7 @@ function splitPane(paneId, dir, slug = undefined) {
   const fresh = createPaneNode(slug || null);
   fresh.view = pane.view;
   fresh.size = pane.size;
-  const split = { type: "split", id: `s${PANES.nextId++}`, dir, ratio: 0.5, a: pane, b: fresh };
-  replaceNode(pane, split);
+  replaceNode(pane, splitNode(dir, pane, fresh));
   PANES.focusedId = fresh.id;
   renderLayout();
   saveLayout();
@@ -1663,14 +1700,7 @@ function movePane(sourceId, targetId, zone) {
     detachNode(source);
     const dir = zone === "left" || zone === "right" ? "row" : "column";
     const first = zone === "left" || zone === "top";
-    replaceNode(target, {
-      type: "split",
-      id: `s${PANES.nextId++}`,
-      dir,
-      ratio: 0.5,
-      a: first ? source : target,
-      b: first ? target : source,
-    });
+    replaceNode(target, splitNode(dir, first ? source : target, first ? target : source));
   }
   PANES.focusedId = source.id;
   renderLayout();
@@ -2197,14 +2227,12 @@ function updateBlockDropTarget(event) {
     drag.noDropReason = null;
   }
   drag.target = target;
-  const count = drag.items.length;
-  const noun = count === 1 ? "1 item" : `${count} items`;
   const label = !target
     ? drag.noDropReason || "no drop"
     : target.action === "reorder"
       ? "reorder"
-      : `${target.action} → ${target.channel.title || "channel"}`;
-  drag.badge.textContent = `${noun} · ${label}`;
+      : `${target.action} → ${channelName(target.channel)}`;
+  drag.badge.textContent = `${itemsNoun(drag.items.length)} · ${label}`;
   drag.ghost.dataset.action = target ? target.action : "none";
 }
 
@@ -2364,37 +2392,21 @@ function performBlockDrop(drag, target) {
     return;
   }
   const sourceChannel = drag.sourceStore.readOnly ? null : drag.sourceStore.info;
-  const confirmed = target.action !== "move" || !sourceChannel
-    ? Promise.resolve(true)
-    : confirmMove(drag.items, sourceChannel, target.kind === "into-channel" ? target.channel : target.store.info);
+  const move = target.action === "move";
+  // Into a pane: at the drop spot. Onto a channel card: Are.na's default.
+  const intoPane = target.kind === "pane";
+  const targetChannel = intoPane ? target.store.info : target.channel;
+  const confirmed = move && sourceChannel ? confirmMove(drag.items, sourceChannel, targetChannel) : Promise.resolve(true);
   confirmed.then((ok) => {
-    if (ok) performConfirmedDrop(drag, target, sourceChannel);
-  });
-}
-
-function performConfirmedDrop(drag, target, sourceChannel) {
-  if (target.kind === "into-channel") {
+    if (!ok) return;
     transferItems({
       items: drag.items,
       sourceChannel,
-      targetChannel: target.channel,
-      targetStore: null,
-      anchorKey: null,
-      move: target.action === "move",
+      targetChannel,
+      targetStore: intoPane ? target.store : null,
+      anchorKey: intoPane ? target.anchorKey : null,
+      move,
     });
-    return;
-  }
-  if (target.store.info?.can && target.store.info.can.add_to === false) {
-    showToast({ message: `You can't add to "${target.store.info.title}"`, seconds: 4 });
-    return;
-  }
-  transferItems({
-    items: drag.items,
-    sourceChannel,
-    targetChannel: target.store.info,
-    targetStore: target.store,
-    anchorKey: target.anchorKey,
-    move: target.action === "move",
   });
 }
 
@@ -2467,8 +2479,8 @@ async function reorderItems(store, keys, anchorKey) {
   markSlugDirty(store.slug);
 
   const channel = store.info;
-  const noun = keys.length === 1 ? "1 item" : `${keys.length} items`;
-  const entry = beginHistoryEntry(`reordered ${noun} in "${channel.title || "channel"}"`);
+  const noun = itemsNoun(keys.length);
+  const entry = beginHistoryEntry(`reordered ${noun} in "${channelName(channel)}"`);
   const steps = {
     undo: () => reorderChannelTo(channel, fromKeys, moving),
     redo: () => reorderChannelTo(channel, toKeys, moving),
@@ -2485,9 +2497,7 @@ async function reorderItems(store, keys, anchorKey) {
     reloadChannelStores(channel.id);
     return;
   }
-  storesForChannel(channel.id).forEach((other) => {
-    if (other !== store) reloadStore(other);
-  });
+  reloadChannelStores(channel.id, store);
   entry.commit({ ...steps, message: `Reordered ${noun}` });
 }
 
@@ -2522,34 +2532,26 @@ function applyLocalOrder(store, keys) {
 }
 
 function cloneForChannel(item) {
-  return {
-    ...item,
-    key: item.key,
-    _pending: true,
-    connection: {
-      id: null,
-      position: null,
-      connectedAt: new Date().toISOString(),
-      connectedBy: STATE.currentUser
-        ? { id: STATE.currentUser.id, name: STATE.currentUser.name, slug: STATE.currentUser.slug }
-        : null,
-    },
-  };
+  return { ...item, key: item.key, _pending: true, connection: freshConnection() };
 }
 
-function removeKeysLocally(channelId, keys) {
-  storesForChannel(channelId).forEach((store) => {
+// Take items out of these stores, keeping counts and positions right.
+function dropKeysFromStores(stores, keys) {
+  stores.forEach((store) => {
     const before = store.items.length;
     store.items = store.items.filter((item) => !keys.has(item.key));
     const removed = before - store.items.length;
-    if (removed && store.meta) store.meta.total_count = Math.max(0, (store.meta.total_count || 0) - removed);
-    if (removed) store.shift = (store.shift || 0) + removed;
+    if (!removed) return;
+    if (store.meta) store.meta.total_count = Math.max(0, (store.meta.total_count || 0) - removed);
+    store.shift = (store.shift || 0) + removed;
     renumberStore(store);
     renderStorePanes(store);
   });
-  if (PANES.selection.keys.size) {
-    keys.forEach((key) => PANES.selection.keys.delete(key));
-  }
+  keys.forEach((key) => PANES.selection.keys.delete(key));
+}
+
+function removeKeysLocally(channelId, keys) {
+  dropKeysFromStores(storesForChannel(channelId), keys);
 }
 
 // One check for every connect/move path (drop, menu, dialog, canvas): the
@@ -2563,8 +2565,12 @@ function refuseIfCantAddTo(channel) {
   return false;
 }
 
-// Connect (copy) or move items into a channel, optimistically.
-async function transferItems({ items, sourceChannel, targetChannel, targetStore, anchorKey, move }) {
+// Connect (copy) or move items into a channel. Every connect/move ends here:
+// drops, the menus' channel picker, File mode and the canvas views. Loaded
+// panes show the change right away (the canvas views drop a moved block via
+// hideFactsLocally). If it fails part way, what did happen stays undoable
+// under a label that says what it was, and the affected views reload.
+async function transferItems({ items, sourceChannel, targetChannel, targetStore = null, anchorKey = null, move }) {
   const targetId = targetChannel.id;
   // Dropping onto the source channel itself (its card in a user pane, or the
   // picker) would connect X to X and, for a move, delete the original.
@@ -2582,20 +2588,20 @@ async function transferItems({ items, sourceChannel, targetChannel, targetStore,
     (item) => !existing.has(item.key) && !(item.kind === "channel" && String(item.id) === String(targetId)),
   );
   const skipped = items.length - list.length;
+  const target = channelName(targetChannel);
   if (!list.length) {
-    showToast({ message: `Already in "${targetChannel.title || "channel"}"`, seconds: 3 });
+    showToast({ message: `Already in "${target}"`, seconds: 3 });
     return;
   }
   const doMove = Boolean(move && sourceChannel);
-  const noun = list.length === 1 ? "1 item" : `${list.length} items`;
-  const entry = beginHistoryEntry(`${doMove ? "moved" : "connected"} ${noun} to "${targetChannel.title || "channel"}"`);
+  const label = (verb, count) => `${verb} ${itemsNoun(count)} to "${target}"`;
+  const entry = beginHistoryEntry(label(doMove ? "moved" : "connected", list.length));
   const targetFacts = [];
   const sourceFacts = doMove ? list.map((item) => connectionFact(item, sourceChannel)) : [];
 
   // Optimistic insert into every loaded view of the target channel.
-  const targetStores = storesForChannel(targetId);
   const clonesByStore = new Map();
-  targetStores.forEach((store) => {
+  storesForChannel(targetId).forEach((store) => {
     const clones = list.map(cloneForChannel);
     clonesByStore.set(store, clones);
     let index = 0;
@@ -2610,19 +2616,18 @@ async function transferItems({ items, sourceChannel, targetChannel, targetStore,
     if (index >= 0) store.items.splice(index, 0, ...clones);
     renderStorePanes(store);
   });
-  const movedKeys = new Set(list.map((item) => item.key));
-  if (doMove) removeKeysLocally(sourceChannel.id, movedKeys);
+  if (doMove) hideFactsLocally(sourceFacts);
   markSlugDirty(targetChannel.slug);
   if (doMove) markSlugDirty(sourceChannel.slug);
 
-  const primaryClones = targetStore ? clonesByStore.get(targetStore) : null;
+  const primaryClones = clonesByStore.get(targetStore);
   try {
     for (let k = list.length - 1; k >= 0; k -= 1) {
       const item = list[k];
-      let position;
-      if (targetStore && targetStore.sort === "position" && primaryClones) {
-        position = positionParam(targetStore, targetStore.items.indexOf(primaryClones[k]));
-      }
+      // Dropped into a pane in channel order: land where it was dropped.
+      const position = primaryClones && targetStore.sort === "position"
+        ? positionParam(targetStore, targetStore.items.indexOf(primaryClones[k]))
+        : undefined;
       const connection = await arenaAPI.createConnection(item.id, targetId, connectableType(item), { position });
       targetFacts.push(connectionFact(item, targetChannel, { id: connection.id, position: position ?? null }));
       clonesByStore.forEach((clones, store) => {
@@ -2633,44 +2638,80 @@ async function transferItems({ items, sourceChannel, targetChannel, targetStore,
         renumberStore(store);
         renderStorePanes(store, { bodyOnly: true });
       });
-      if (!targetStore) {
-        // Dropped onto a channel card: keep its count honest.
-        bumpChannelCardCount(targetId, 1);
-      }
-      if (doMove) {
-        // disconnectFacts looks up a connection id that isn't known yet (a
-        // block uploaded moments ago) and treats an already-gone one as done.
-        const fact = sourceFacts.find((entryFact) => String(entryFact.blockId) === String(item.id));
-        if (fact) {
-          await disconnectFacts([fact]);
-          fact.done = true;
-        }
-      }
+      // Dropped onto a channel card: keep its count honest.
+      if (!targetStore) bumpChannelCardCount(targetId, 1);
+      // disconnectFacts looks up a connection id that isn't known yet (a
+      // block uploaded moments ago) and treats an already-gone one as done.
+      if (doMove) await disconnectFacts([sourceFacts[k]]);
     }
   } catch (error) {
-    // Keep what did happen undoable; reload to show the real state.
-    const movedFacts = sourceFacts.filter((fact) => fact.done);
+    const movedFacts = sourceFacts.filter((fact) => fact.removed);
     if (targetFacts.length) {
+      entry.label = label(movedFacts.length ? "moved" : "connected", targetFacts.length);
       entry.commit({
-        ...(doMove ? moveSteps(movedFacts, targetFacts) : additionSteps(targetFacts)),
+        ...(movedFacts.length ? moveSteps(movedFacts, targetFacts) : additionSteps(targetFacts)),
         message: entry.label,
       });
     } else {
       entry.abort();
     }
     showToast({ message: paneErrorMessage(error, doMove ? "Move" : "Connect"), seconds: 6 });
-    reloadChannelStores(targetId);
-    if (doMove) reloadChannelStores(sourceChannel.id);
+    reloadChannels(doMove ? [targetChannel, sourceChannel] : [targetChannel]);
     return;
   }
 
-  const verb = doMove ? "Moved" : "Connected";
   const skippedNote = skipped ? ` (${skipped} already there)` : "";
   entry.commit({
     ...(doMove ? moveSteps(sourceFacts, targetFacts) : additionSteps(targetFacts)),
-    message: `${verb} ${noun} to "${targetChannel.title || "channel"}"${skippedNote}`,
+    message: `${doMove ? "Moved" : "Connected"} ${itemsNoun(list.length)} to "${target}"${skippedNote}`,
     actions: targetStore ? [] : revealActions(targetChannel),
   });
+}
+
+// Ask for a channel (with suggestions from your channels) and resolve it.
+async function pickChannelDialog({ title, note, submitLabel }) {
+  const values = await paneDialog({
+    title,
+    note,
+    fields: [{ name: "channel", label: "channel", placeholder: "type to search your channels, or paste a slug or url", required: true }],
+    submitLabel,
+    setup: (inputs, form) => attachChannelSuggest(inputs.channel, {
+      openOnFocus: true,
+      onPick: () => form.requestSubmit(),
+    }),
+  });
+  closeChannelSuggest();
+  const slug = parseSlugInput(values?.channel || "");
+  if (!slug) return null;
+  if (slugKind(slug) !== "channel") {
+    showToast({ message: "Pick a channel, not a user or feed", seconds: 4 });
+    return null;
+  }
+  try {
+    return await arenaAPI.getChannel(slug);
+  } catch (error) {
+    showToast({ message: `Couldn't find channel "${slug}"`, seconds: 5 });
+    return null;
+  }
+}
+
+// "connect/move to channel…" (File panes and the canvas views): pick the
+// target, then transfer. The picker names the items and both channels, so
+// it is the confirmation for a move too.
+async function pickAndTransfer(items, { source, move }) {
+  if (!requireWriteAccess()) return;
+  const list = items.filter(isConfirmed);
+  if (!list.length) return;
+  const one = list.length === 1;
+  const what = describeItems(list);
+  const targetChannel = await pickChannelDialog({
+    title: move ? "Move to channel" : "Connect to channel",
+    note: move
+      ? `Adds ${what} to the channel you pick and removes ${one ? "it" : "them"} from "${source?.title || "this channel"}".`
+      : `Adds ${what} to the channel you pick. ${one ? "It stays" : "They stay"} here too.`,
+    submitLabel: move ? "move" : "connect",
+  });
+  if (targetChannel) transferItems({ items: list, sourceChannel: source, targetChannel, move });
 }
 
 function bumpChannelCardCount(channelId, delta) {
@@ -2686,35 +2727,40 @@ function bumpChannelCardCount(channelId, delta) {
   });
 }
 
-async function removeItems(pane, items) {
-  const store = paneStore(pane);
-  if (!store || store.readOnly || !items.length) return;
+// Remove items from a channel (File panes and the canvas views), after
+// asking. They leave the screen at once; if some fail, the ones that did go
+// stay undoable and the channel reloads.
+async function removeFromChannel(items, channel) {
   if (!requireWriteAccess()) return;
   // A block uploaded moments ago has no connection id yet; disconnectFacts
   // looks it up.
   const list = items.filter(isConfirmed);
-  if (!list.length) return;
-  const channel = store.info;
-  if (!(await confirmRemoval(list, channel))) return;
-
-  const noun = list.length === 1 ? "1 item" : `${list.length} items`;
-  const entry = beginHistoryEntry(`removed ${noun} from "${channel.title || "channel"}"`);
+  if (!list.length || !(await confirmRemoval(list, channel))) return;
+  const label = (count) => `removed ${itemsNoun(count)} from "${channelName(channel)}"`;
+  const entry = beginHistoryEntry(label(list.length));
   const facts = list.map((item) => connectionFact(item, channel));
-  removeKeysLocally(channel.id, new Set(list.map((item) => item.key)));
+  hideFactsLocally(facts);
   markSlugDirty(channel.slug);
-
   try {
     await disconnectFacts(facts);
   } catch (error) {
-    // Whatever did get removed stays undoable.
     const removed = facts.filter((fact) => fact.removed);
-    if (removed.length) entry.commit({ ...removalSteps(removed), message: entry.label });
-    else entry.abort();
+    if (removed.length) {
+      entry.label = label(removed.length);
+      entry.commit({ ...removalSteps(removed), message: entry.label });
+    } else {
+      entry.abort();
+    }
     showToast({ message: `${error.partial || ""} ${paneErrorMessage(error, "Remove")}`.trim(), seconds: 6 });
-    reloadChannelStores(channel.id);
+    reloadChannels([channel]);
     return;
   }
-  entry.commit({ ...removalSteps(facts), message: `Removed ${noun} from "${channel.title || "channel"}"` });
+  entry.commit({ ...removalSteps(facts), message: `Removed ${itemsNoun(list.length)} from "${channelName(channel)}"` });
+}
+
+function removeItems(pane, items) {
+  const store = paneStore(pane);
+  if (store && !store.readOnly && items.length) removeFromChannel(items, store.info);
 }
 
 // ---------------------------------------------------------------------------
@@ -2767,17 +2813,7 @@ function failPendingItem(store, item, message) {
 // Swap a pending placeholder for the created block.
 function resolvePendingItem(store, item, block, position) {
   const index = store.items.indexOf(item);
-  const real = withKey({
-    ...block,
-    connection: {
-      id: null,
-      position,
-      connectedAt: new Date().toISOString(),
-      connectedBy: STATE.currentUser
-        ? { id: STATE.currentUser.id, name: STATE.currentUser.name, slug: STATE.currentUser.slug }
-        : null,
-    },
-  });
+  const real = withKey({ ...block, connection: freshConnection(position) });
   if (index >= 0) store.items.splice(index, 1, real);
   if (store.meta) store.meta.total_count = (store.meta.total_count || 0) + 1;
   renumberStore(store);
@@ -2786,12 +2822,7 @@ function resolvePendingItem(store, item, block, position) {
 
 function canAddToStore(store) {
   if (!store || store.readOnly || !store.info) return false;
-  if (!requireWriteAccess()) return false;
-  if (store.info.can && store.info.can.add_to === false) {
-    showToast({ message: `You can't add to "${store.info.title}"`, seconds: 4 });
-    return false;
-  }
-  return true;
+  return requireWriteAccess() && !refuseIfCantAddTo(store.info);
 }
 
 // Several new blocks created in one go; reconcile once at the end so freshly
@@ -2804,93 +2835,119 @@ function scheduleReconcile(store) {
   }, 1500);
 }
 
+// Upload files into a channel (File panes and the canvas views): presign →
+// S3 → create block, 50 files per batch, as one undoable step. The hooks
+// show progress each view's way, by file index: started(index, cancel),
+// progress(index, fraction), processing(index), position(index) (where the
+// block lands), created(index, block, position), failed(index, message),
+// cancelled(index); message(result) is the toast once some were added.
+// Resolves with { added, total, failures }.
+async function uploadFilesToChannel(channel, files, { message, ...hooks }) {
+  const entry = beginHistoryEntry(`added ${files.length === 1 ? `"${files[0].name}"` : `${files.length} files`} to "${channelName(channel)}"`);
+  const facts = [];
+  const failures = [];
+  const fail = (index, text) => {
+    failures.push(`${files[index].name}: ${text}`);
+    hooks.failed?.(index, text);
+  };
+  for (let start = 0; start < files.length; start += 50) {
+    const chunk = files.slice(start, start + 50);
+    let presigned;
+    try {
+      presigned = await arenaAPI.presignUploads(chunk);
+    } catch (error) {
+      chunk.forEach((file, offset) => fail(start + offset, paneErrorMessage(error, "Upload")));
+      continue;
+    }
+    await Promise.all(chunk.map(async (file, offset) => {
+      const index = start + offset;
+      if (!presigned[offset]) {
+        fail(index, "No upload URL");
+        return;
+      }
+      const controller = new AbortController();
+      hooks.started?.(index, () => controller.abort());
+      try {
+        const url = await arenaAPI.uploadToPresignedUrl(presigned[offset], file, (fraction) => hooks.progress?.(index, fraction), controller.signal);
+        hooks.processing?.(index);
+        const position = hooks.position?.(index);
+        const block = await arenaAPI.createBlock(url, channel.id, { position, title: file.name });
+        facts.push(connectionFact(block, channel, { id: null, position }));
+        hooks.created?.(index, block, position);
+      } catch (error) {
+        if (error.cancelled) hooks.cancelled?.(index);
+        else fail(index, paneErrorMessage(error, "Upload"));
+      }
+    }));
+  }
+  markSlugDirty(channel.slug);
+  const result = { added: facts.length, total: files.length, failures };
+  if (facts.length) entry.commit({ ...additionSteps(facts), message: message(result) });
+  else entry.abort();
+  return result;
+}
+
 async function uploadFiles(pane, fileList, anchorKey) {
   const store = paneStore(pane);
   if (!canAddToStore(store)) return;
   const files = Array.from(fileList).filter((file) => file.size > 0);
   if (!files.length) return;
-  const channelId = store.info.id;
   const channel = store.info;
-  markSlugDirty(store.slug);
-  const historyEntry = beginHistoryEntry(`added ${files.length === 1 ? `"${files[0].name}"` : `${files.length} files`} to "${channel.title || "channel"}"`);
-  const createdFacts = [];
-
   const entries = files.map((file) => makePendingItem(file.name, "waiting"));
   insertPendingItems(store, entries, anchorKey);
-
-  for (let start = 0; start < files.length; start += 50) {
-    const chunk = files.slice(start, start + 50);
-    const chunkEntries = entries.slice(start, start + 50);
-    let presigned;
-    try {
-      presigned = await arenaAPI.presignUploads(chunk);
-    } catch (error) {
-      chunkEntries.forEach((entry) => failPendingItem(store, entry, paneErrorMessage(error, "Upload")));
-      continue;
-    }
-    await Promise.all(chunk.map(async (file, index) => {
-      const entry = chunkEntries[index];
-      const target = presigned[index];
-      if (!target) {
-        failPendingItem(store, entry, "No upload URL");
-        return;
-      }
-      const controller = new AbortController();
-      entry.cancel = () => controller.abort();
-      entry.status = "uploading";
+  await uploadFilesToChannel(channel, files, {
+    started: (index, cancel) => {
+      Object.assign(entries[index], { cancel, status: "uploading" });
       renderStorePanes(store, { bodyOnly: true });
-      try {
-        const url = await arenaAPI.uploadToPresignedUrl(target, file, (progress) => {
-          entry.progress = progress;
-          entry.status = `${Math.round(progress * 100)}%`;
-          updatePendingCard(store, entry);
-        }, controller.signal);
-        entry.cancel = null;
-        entry.status = "processing";
-        entry.progress = 1;
-        updatePendingCard(store, entry);
-        const position = positionParam(store, store.items.indexOf(entry));
-        const block = await arenaAPI.createBlock(url, channelId, { position, title: file.name });
-        resolvePendingItem(store, entry, block, position);
-        createdFacts.push(connectionFact(block, channel, { id: null, position }));
-      } catch (error) {
-        if (error.cancelled) dismissPendingItem(entry);
-        else failPendingItem(store, entry, paneErrorMessage(error, "Upload"));
-      }
-    }));
-  }
+    },
+    progress: (index, fraction) => {
+      Object.assign(entries[index], { progress: fraction, status: `${Math.round(fraction * 100)}%` });
+      updatePendingCard(store, entries[index]);
+    },
+    processing: (index) => {
+      Object.assign(entries[index], { cancel: null, status: "processing", progress: 1 });
+      updatePendingCard(store, entries[index]);
+    },
+    position: (index) => positionParam(store, store.items.indexOf(entries[index])),
+    created: (index, block, position) => resolvePendingItem(store, entries[index], block, position),
+    failed: (index, text) => failPendingItem(store, entries[index], text),
+    cancelled: (index) => dismissPendingItem(entries[index]),
+    message: ({ added }) => `Added ${added === 1 ? "1 file" : `${added} files`} to "${channelName(channel)}"`,
+  });
   scheduleReconcile(store);
-  if (createdFacts.length) {
-    historyEntry.commit({
-      ...additionSteps(createdFacts),
-      message: `Added ${createdFacts.length === 1 ? "1 file" : `${createdFacts.length} files`} to "${channel.title || "channel"}"`,
+}
+
+// Create a block from text or a URL as one undoable step (File panes and
+// the canvas views). Throws, with the entry dropped, if it fails.
+async function addBlockToChannel(channel, value, { label = value, position } = {}) {
+  const entry = beginHistoryEntry(`added "${label.slice(0, 40)}" to "${channelName(channel)}"`);
+  try {
+    const block = await arenaAPI.createBlock(value, channel.id, { position });
+    markSlugDirty(channel.slug);
+    entry.commit({
+      ...additionSteps([connectionFact(block, channel, { id: null, position })]),
+      message: `Added to "${channelName(channel)}"`,
     });
-  } else {
-    historyEntry.abort();
+    return block;
+  } catch (error) {
+    entry.abort();
+    throw error;
   }
 }
 
 async function createBlockFromValue(pane, value, anchorKey, label) {
   const store = paneStore(pane);
   if (!canAddToStore(store)) return;
-  const entry = makePendingItem(label || value.slice(0, 80), "adding");
-  entry.progress = 0.6;
-  insertPendingItems(store, [entry], anchorKey);
-  markSlugDirty(store.slug);
-  const channel = store.info;
-  const historyEntry = beginHistoryEntry(`added "${(label || value).slice(0, 40)}" to "${channel.title || "channel"}"`);
+  const pending = makePendingItem(label || value.slice(0, 80), "adding");
+  pending.progress = 0.6;
+  insertPendingItems(store, [pending], anchorKey);
+  const position = positionParam(store, store.items.indexOf(pending));
   try {
-    const position = positionParam(store, store.items.indexOf(entry));
-    const block = await arenaAPI.createBlock(value, channel.id, { position });
-    resolvePendingItem(store, entry, block, position);
+    const block = await addBlockToChannel(store.info, value, { label: label || value, position });
+    resolvePendingItem(store, pending, block, position);
     scheduleReconcile(store);
-    historyEntry.commit({
-      ...additionSteps([connectionFact(block, channel, { id: null, position })]),
-      message: `Added to "${channel.title || "channel"}"`,
-    });
   } catch (error) {
-    historyEntry.abort();
-    failPendingItem(store, entry, paneErrorMessage(error, "Add"));
+    failPendingItem(store, pending, paneErrorMessage(error, "Add"));
   }
 }
 
@@ -3125,7 +3182,7 @@ function openPaneMenu(pane, anchor) {
   const store = paneStore(pane);
   const info = store?.info;
   const isChannel = info?.kind === "channel";
-  const loggedIn = typeof isLoggedIn === "function" && isLoggedIn();
+  const loggedIn = signedIn();
   const rect = anchor.getBoundingClientRect();
   openMenu([
     { label: "add text or link…", disabled: !isChannel, action: () => addBlockFlow(pane) },
@@ -3175,6 +3232,7 @@ function paneItemMenu(pane, card) {
   const item = items.find((entry) => entry.key === key) || items[0];
   if (!item) return null;
   const single = items.length === 1;
+  const source = store.readOnly ? null : store.info;
   return [
     { label: item.kind === "channel" ? "open" : "open details", detail: false, disabled: !single, action: () => openItem(pane, item, card) },
     single && item.kind === "channel"
@@ -3185,11 +3243,11 @@ function paneItemMenu(pane, card) {
     // Dragging to another pane does this too; these work with one pane and on
     // touch screens, where there is nothing to drag onto.
     // The detail view has its own "+ Connect..." button.
-    { label: single ? "connect to channel…" : `connect ${items.length} to channel…`, detail: false, action: () => paneTransferFlow(pane, items, false) },
+    { label: single ? "connect to channel…" : `connect ${items.length} to channel…`, detail: false, action: () => pickAndTransfer(items, { source, move: false }) },
     {
       label: single ? "move to channel…" : `move ${items.length} to channel…`,
       disabled: store.readOnly,
-      action: () => paneTransferFlow(pane, items, true),
+      action: () => pickAndTransfer(items, { source, move: true }),
     },
     {
       label: single ? "remove from channel" : `remove ${items.length} from channel`,
@@ -3203,28 +3261,6 @@ function paneItemMenu(pane, card) {
   ].filter(Boolean);
 }
 
-async function paneTransferFlow(pane, items, move) {
-  if (!requireWriteAccess()) return;
-  const store = paneStore(pane);
-  const list = items.filter(isConfirmed);
-  if (!store || !list.length) return;
-  const what = list.length === 1 ? `"${getFileTitle(list[0])}"` : `${list.length} items`;
-  const target = await pickChannelDialog({
-    title: move ? "Move to channel" : "Connect to channel",
-    note: move
-      ? `Adds ${what} to the channel you pick and removes ${list.length === 1 ? "it" : "them"} from "${store.info?.title || "this channel"}".`
-      : `Adds ${what} to the channel you pick. ${list.length === 1 ? "It stays" : "They stay"} here too.`,
-    submitLabel: move ? "move" : "connect",
-  });
-  if (!target) return;
-  const source = store.readOnly ? null : store.info;
-  if (source && String(target.id) === String(source.id)) {
-    showToast({ message: "Already in this channel", seconds: 3 });
-    return;
-  }
-  transferItems({ items: list, sourceChannel: source, targetChannel: target, targetStore: null, anchorKey: null, move });
-}
-
 function canEditItem(item) {
   const me = STATE.currentUser?.id;
   if (!me || !item) return false;
@@ -3233,18 +3269,43 @@ function canEditItem(item) {
   return String(item.owner?.id) === String(me);
 }
 
+// Save the fields an edit dialog changed (those of `wanted` that differ from
+// `current`) as one undoable step; undo saves the old values back. Resolves
+// with the saved item, null if it failed, undefined if nothing changed.
+async function saveFieldEdit({ label, current, wanted, save, message }) {
+  const keys = Object.keys(wanted).filter((key) => wanted[key] !== current[key]);
+  if (!keys.length) return undefined;
+  const pick = (source) => Object.fromEntries(keys.map((key) => [key, source[key]]));
+  const changes = pick(wanted);
+  const before = pick(current);
+  const entry = beginHistoryEntry(label);
+  try {
+    const updated = await save(changes);
+    entry.commit({ undo: () => save(before), redo: () => save(changes), message });
+    return updated;
+  } catch (error) {
+    entry.abort();
+    showToast({ message: paneErrorMessage(error, "Save"), seconds: 6 });
+    return null;
+  }
+}
+
 async function editItemFlow(item) {
   if (!requireWriteAccess()) return;
   if (item.kind === "channel") return editChannelFlow(null, item);
-  const fields = [
-    { name: "title", label: "title", value: item.title || "" },
-  ];
+  const current = {
+    title: item.title || "",
+    content: item.textMarkdown ?? item.textPlain ?? "",
+    description: item.descriptionMarkdown ?? item.descriptionPlain ?? "",
+    altText: item.altText || item.imageVersions?.altText || "",
+  };
+  const fields = [{ name: "title", label: "title", value: current.title }];
   if (item.kind === "text") {
-    fields.push({ name: "content", label: "text (markdown)", type: "textarea", rows: 8, value: item.textMarkdown ?? item.textPlain ?? "" });
+    fields.push({ name: "content", label: "text (markdown)", type: "textarea", rows: 8, value: current.content });
   }
-  fields.push({ name: "description", label: "description (markdown)", type: "textarea", value: item.descriptionMarkdown ?? item.descriptionPlain ?? "" });
+  fields.push({ name: "description", label: "description (markdown)", type: "textarea", value: current.description });
   if (item.kind === "image") {
-    fields.push({ name: "altText", label: "alt text", value: item.altText || item.imageVersions?.altText || "" });
+    fields.push({ name: "altText", label: "alt text", value: current.altText });
   }
   const values = await paneDialog({
     title: "Edit block",
@@ -3255,32 +3316,18 @@ async function editItemFlow(item) {
     submitLabel: "save",
   });
   if (!values) return;
-  const changes = {};
-  if (values.title !== (item.title || "")) changes.title = values.title;
-  if ("content" in values && values.content !== (item.textMarkdown ?? item.textPlain ?? "")) changes.content = values.content;
-  if (values.description !== (item.descriptionMarkdown ?? item.descriptionPlain ?? "")) changes.description = values.description;
-  if ("altText" in values && values.altText !== (item.altText || item.imageVersions?.altText || "")) changes.altText = values.altText;
-  if (!Object.keys(changes).length) return;
-  const previous = {
-    title: item.title || "",
-    content: item.textMarkdown ?? item.textPlain ?? "",
-    description: item.descriptionMarkdown ?? item.descriptionPlain ?? "",
-    altText: item.altText || item.imageVersions?.altText || "",
-  };
-  const before = Object.fromEntries(Object.keys(changes).map((key) => [key, previous[key]]));
   const key = item.key || itemKey(item);
-  const entry = beginHistoryEntry(`edited "${getFileTitle(item)}"`);
-  try {
-    const updated = await arenaAPI.updateBlock(item.id, changes);
-    applyBlockEverywhere(key, updated);
-    const save = async (fields) => applyBlockEverywhere(key, await arenaAPI.updateBlock(item.id, fields));
-    entry.commit({ undo: () => save(before), redo: () => save(changes), message: "Block saved" });
-    return updated;
-  } catch (error) {
-    entry.abort();
-    showToast({ message: paneErrorMessage(error, "Save"), seconds: 6 });
-    return null;
-  }
+  return saveFieldEdit({
+    label: `edited "${getFileTitle(item)}"`,
+    current,
+    wanted: values,
+    save: async (changes) => {
+      const updated = await arenaAPI.updateBlock(item.id, changes);
+      applyBlockEverywhere(key, updated);
+      return updated;
+    },
+    message: "Block saved",
+  });
 }
 
 // A saved block: update every pane and, in the canvas views, its element.
@@ -3395,39 +3442,33 @@ async function editChannelFlow(pane, channelItem = null) {
   if (!requireWriteAccess()) return;
   const info = channelItem || paneStore(pane)?.info;
   if (!info) return;
+  const current = {
+    title: info.title,
+    visibility: info.visibility,
+    description: info.descriptionMarkdown ?? info.descriptionPlain ?? "",
+  };
   const values = await paneDialog({
     title: "Edit channel",
     fields: [
       { name: "title", label: "title", value: info.title || "", required: true },
       { name: "visibility", label: "visibility", type: "select", options: VISIBILITY_OPTIONS, value: info.visibility || "closed" },
-      { name: "description", label: "description (markdown)", type: "textarea", rows: 4, value: info.descriptionMarkdown ?? info.descriptionPlain ?? "" },
+      { name: "description", label: "description (markdown)", type: "textarea", rows: 4, value: current.description },
     ],
     submitLabel: "save",
   });
   if (!values) return;
-  const changes = {};
-  if (values.title.trim() && values.title.trim() !== info.title) changes.title = values.title.trim();
-  if (values.visibility !== info.visibility) changes.visibility = values.visibility;
-  if (values.description !== (info.descriptionMarkdown ?? info.descriptionPlain ?? "")) changes.description = values.description;
-  if (!Object.keys(changes).length) return;
-  const previous = {
-    title: info.title,
-    visibility: info.visibility,
-    description: info.descriptionMarkdown ?? info.descriptionPlain ?? "",
-  };
-  const before = Object.fromEntries(Object.keys(changes).map((key) => [key, previous[key]]));
-  const entry = beginHistoryEntry(`edited channel "${info.title}"`);
-  try {
-    const updated = await arenaAPI.updateChannel(info.id, changes);
-    applyChannelUpdate(info.id, updated);
-    const save = async (fields) => applyChannelUpdate(info.id, await arenaAPI.updateChannel(info.id, fields));
-    entry.commit({ undo: () => save(before), redo: () => save(changes), message: "Channel saved" });
-    return updated;
-  } catch (error) {
-    entry.abort();
-    showToast({ message: paneErrorMessage(error, "Save"), seconds: 6 });
-    return null;
-  }
+  return saveFieldEdit({
+    label: `edited channel "${info.title}"`,
+    current,
+    // A title emptied out keeps the old one.
+    wanted: { ...values, title: values.title.trim() || info.title },
+    save: async (changes) => {
+      const updated = await arenaAPI.updateChannel(info.id, changes);
+      applyChannelUpdate(info.id, updated);
+      return updated;
+    },
+    message: "Channel saved",
+  });
 }
 
 function applyChannelUpdate(channelId, updated) {
@@ -3469,15 +3510,7 @@ async function deleteChannelFlow(pane) {
   markSlugDirty(info.slug);
   STATE.myChannels = null;
   // Remove its card everywhere, then clear panes that showed it.
-  PANES.stores.forEach((store) => {
-    const before = store.items.length;
-    store.items = store.items.filter((item) => item.key !== `Channel:${info.id}`);
-    if (store.items.length !== before) {
-      if (store.meta) store.meta.total_count = Math.max(0, (store.meta.total_count || 0) - (before - store.items.length));
-      renumberStore(store);
-      renderStorePanes(store);
-    }
-  });
+  dropKeysFromStores(Array.from(PANES.stores.values()), new Set([`Channel:${info.id}`]));
   allPanes().forEach((entry) => {
     const store = paneStore(entry);
     if (store?.info && String(store.info.id) === String(info.id)) {
@@ -3704,10 +3737,7 @@ function enterPanesMode(initialSlug = null) {
     PANES.focusedId = PANES.root.id;
   } else if (initialSlug && focusedPane() && focusedPane().slug !== initialSlug) {
     const pane = focusedPane();
-    if (pane.slug) {
-      pane.back.push(pane.slug);
-      pane.fwd = [];
-    }
+    rememberPaneSlug(pane);
     pane.slug = initialSlug;
   }
 
