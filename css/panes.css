@@ -906,8 +906,11 @@ body.pane-dragging * {
 
 .pane-dialog-field input,
 .pane-dialog-field textarea,
-.pane-dialog-field select {
+.pane-dialog-field select,
+.pane-dialog-field .pane-dialog-dropdown {
+  box-sizing: border-box;
   width: 100%;
+  margin: 0;
   padding: 6px 8px;
   color: var(--text-color);
   background: var(--block-bg);
@@ -915,7 +918,40 @@ body.pane-dragging * {
   border-radius: 0;
   font: inherit;
   font-size: 13px;
+  line-height: 17px;
   resize: vertical;
+}
+
+/* Single-line fields share one height (6 + 17 + 6 + 2 borders). */
+.pane-dialog-field input,
+.pane-dialog-field .pane-dialog-dropdown {
+  height: 31px;
+}
+
+/* The drawn dropdown: value on the left, chevron padded in from the right
+   edge by the same 8px as the text. */
+.pane-dialog-field .pane-dialog-dropdown {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.pane-dialog-field .pane-dialog-dropdown:hover,
+.pane-dialog-field .pane-dialog-dropdown.open {
+  background: var(--button-hover);
+}
+
+.pane-dialog-field .pane-dialog-dropdown:focus-visible {
+  outline: 2px solid var(--focus-color);
+  outline-offset: -2px;
+}
+
+.pane-dialog-field .pane-dialog-dropdown .file-dropdown-label {
+  min-width: 0;
+  white-space: nowrap;
 }
 
 .pane-dialog .button-group {
@@ -1074,7 +1110,26 @@ body.pane-dragging * {
 }
 
 
+/* A pane that just opened (or was jumped to) blinks its border once so the
+   eye finds it. */
+.pane.pane-flash {
+  animation: pane-flash 0.9s ease-out;
+}
+
+@keyframes pane-flash {
+  0%, 40% {
+    box-shadow: inset 0 0 0 3px var(--focus-color);
+  }
+  100% {
+    box-shadow: inset 0 0 0 0 var(--focus-color);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .pane.pane-flash {
+    animation: none;
+  }
+
   .pane-skel,
   .pane-status.is-loading::after,
   .pane-skeleton-caption::after {

@@ -81,7 +81,10 @@ function closeFileDropdown() {
   openFileDropdown?.close();
 }
 
-function createFileDropdown({ value, options, title, className = "", onChange }) {
+// `labels` maps option values to display text (defaults to the value).
+function createFileDropdown({ value, options, labels = null, title, className = "", onChange }) {
+  let current = value;
+  const textFor = (option) => (labels && labels[option] != null ? labels[option] : option);
   const button = document.createElement("button");
   button.type = "button";
   button.className = `file-dropdown ${className}`.trim();
@@ -91,7 +94,7 @@ function createFileDropdown({ value, options, title, className = "", onChange })
   button.setAttribute("aria-expanded", "false");
   const label = document.createElement("span");
   label.className = "file-dropdown-label";
-  label.textContent = value;
+  label.textContent = textFor(value);
   const ns = "http://www.w3.org/2000/svg";
   const chevron = document.createElementNS(ns, "svg");
   chevron.setAttribute("viewBox", "0 0 10 10");
@@ -112,12 +115,15 @@ function createFileDropdown({ value, options, title, className = "", onChange })
       item.type = "button";
       item.className = "file-dropdown-option";
       item.setAttribute("role", "option");
-      item.setAttribute("aria-selected", String(option === value));
-      item.textContent = option;
+      item.setAttribute("aria-selected", String(option === current));
+      item.textContent = textFor(option);
       item.addEventListener("click", (event) => {
         event.stopPropagation();
         close(true);
-        if (option !== value) onChange(option);
+        if (option === current) return;
+        current = option;
+        label.textContent = textFor(option);
+        onChange(option);
       });
       menu.appendChild(item);
       return item;

@@ -26,14 +26,16 @@ function beginHistoryEntry(label) {
     settled: new Promise((resolve) => { settle = resolve; }),
   };
   // Finish the action: record how to reverse/repeat it and show the toast.
-  entry.commit = ({ undo, redo, refresh = null, message = label }) => {
+  // `actions` adds buttons after "undo" (e.g. showing the target channel).
+  entry.commit = ({ undo, redo, refresh = null, message = label, actions = [] }) => {
     if (entry.state !== "pending") return;
     Object.assign(entry, { undo, redo, refresh, state: "done" });
     settle();
     showToast({
       message,
       actionLabel: "undo",
-      seconds: 6,
+      actions,
+      seconds: actions.length ? 8 : 6,
       onAction: () => undoHistory(entry),
     });
   };

@@ -533,6 +533,11 @@ function ensurePaneElement(pane) {
     header.addEventListener("pointerdown", (event) => startPaneHeaderDrag(event, pane.id));
     body.addEventListener("pointerdown", (event) => handleBodyPointerDown(event, pane.id));
     body.addEventListener("dblclick", (event) => handleBodyDoubleClick(event, pane.id));
+    bindMiddleClickNewPane(body, (event) => {
+      const card = event.target.closest(".pane-card");
+      const item = card && paneStore(pane)?.items.find((entry) => entry.key === card.dataset.key);
+      return item?.kind === "channel" ? item.slug : null;
+    }, { from: pane.id });
     body.addEventListener("contextmenu", (event) => handleBodyContextMenu(event, pane.id));
     body.addEventListener("scroll", () => maybeLoadMore(pane.id), { passive: true });
     body.addEventListener("dragstart", (event) => event.preventDefault());
@@ -1454,12 +1459,135 @@ function splitPane(paneId, dir, slug = undefined) {
 function closePane(paneId) {
   const pane = getPane(paneId);
   if (!pane || allPanes().length <= 1) return;
+  // Focus passes to the pane that takes over the closed one's space.
+  const location = findParent(PANES.root, pane);
+  const sibling = location ? (location.key === "a" ? location.parent.b : location.parent.a) : null;
+  let heir = null;
+  walkPanes(sibling, (candidate) => { if (!heir) heir = candidate; });
   detachNode(pane);
   if (PANES.selection.paneId === paneId) clearSelection();
-  if (PANES.focusedId === paneId) PANES.focusedId = allPanes()[0]?.id || null;
+  if (PANES.focusedId === paneId) PANES.focusedId = heir?.id || allPanes()[0]?.id || null;
   renderLayout();
   saveLayout();
   syncHeaderWithFocusedPane();
+}
+
+// ---------------------------------------------------------------------------
+// Opening beside: the multiplexer's "new tab"
+// ---------------------------------------------------------------------------
+
+const PANE_MIN_WIDTH = 320;
+const PANE_MIN_HEIGHT = 240;
+
+// ⌘/Ctrl-click or middle-click opens beside, as a browser opens a new tab.
+function wantsNewPane(event) {
+  return Boolean(PANES.active && event && (event.metaKey || event.ctrlKey || event.button === 1));
+}
+
+function paneRect(pane) {
+  return PANES.paneEls.get(pane.id)?.getBoundingClientRect() || null;
+}
+
+function isNarrowPanes() {
+  return window.matchMedia("(max-width: 768px)").matches;
+}
+
+// Where a new pane goes. An empty pane is reused; otherwise the source pane
+// splits along its longer side (wide: side by side, tall: stacked), and a
+// pane too small to halve hands the split to the largest pane.
+function planNewPane(fromPane) {
+  const panes = allPanes();
+  const source = fromPane || focusedPane();
+  if (source && !source.slug) return { pane: source };
+  const empty = panes.find((pane) => !pane.slug);
+  if (empty) return { pane: empty };
+
+  const canHalve = (rect) => rect && (rect.width >= PANE_MIN_WIDTH * 2 || rect.height >= PANE_MIN_HEIGHT * 2);
+  let base = source;
+  let rect = base ? paneRect(base) : null;
+  if (!isNarrowPanes() && !canHalve(rect)) {
+    let best = null;
+    panes.forEach((pane) => {
+      const r = paneRect(pane);
+      if (r && (!best || r.width * r.height > best.area)) best = { pane, rect: r, area: r.width * r.height };
+    });
+    if (best) ({ pane: base, rect } = best);
+  }
+  if (!base) return null;
+  const dir = !rect || isNarrowPanes() || rect.width / PANE_MIN_WIDTH >= rect.height / PANE_MIN_HEIGHT ? "row" : "column";
+  return { base, dir };
+}
+
+function flashPane(paneId) {
+  const element = PANES.paneEls.get(paneId);
+  if (!element) return;
+  element.classList.remove("pane-flash");
+  void element.offsetWidth;
+  element.classList.add("pane-flash");
+  setTimeout(() => element.classList.remove("pane-flash"), 900);
+}
+
+// Open a channel, user or feed in a new pane (File mode), focus it and flash
+// it. `like` copies another pane's view, size and sort. `announce` shows a
+// toast, for when something (the detail view) covers the panes. Outside File
+// mode this is a plain navigation.
+function openInNewPane(slug, { from = null, like = null, announce = null } = {}) {
+  if (!slug) return null;
+  slug = String(slug);
+  if (!PANES.active) {
+    router.navigate(slug, true, false);
+    return null;
+  }
+  const plan = planNewPane(from ? getPane(from) : null);
+  if (!plan) return null;
+  const pane = plan.pane || splitPane(plan.base.id, plan.dir);
+  if (!pane) return null;
+  if (like) Object.assign(pane, { view: like.view, size: like.size, sort: like.sort });
+  if (plan.pane) setFocusedPane(pane.id);
+  openInPane(pane, slug);
+  flashPane(pane.id);
+  if (announce) showToast({ message: `Opened "${announce}" in a new pane`, seconds: 3 });
+  return pane;
+}
+
+// Bring a channel into view: focus a pane already showing it, or open it in
+// a new one.
+function revealChannel(slug) {
+  if (!slug) return;
+  const open = allPanes().find((pane) => pane.slug === String(slug));
+  if (open && PANES.active) {
+    setFocusedPane(open.id);
+    flashPane(open.id);
+    if (typeof closeAllDetailViews === "function") closeAllDetailViews();
+    return;
+  }
+  if (typeof closeAllDetailViews === "function") closeAllDetailViews();
+  openInNewPane(slug);
+}
+
+// A toast action that shows the channel something was sent to, unless it is
+// already on screen.
+function revealActions(channel) {
+  if (!PANES.active || !channel?.slug) return [];
+  if (allPanes().some((pane) => pane.slug === channel.slug)) return [];
+  return [{ label: "open in new pane", onAction: () => revealChannel(channel.slug) }];
+}
+
+// Middle-click opens in a new pane. The mousedown is stopped so the browser
+// doesn't start autoscroll.
+function bindMiddleClickNewPane(element, getSlug, options = {}) {
+  element.addEventListener("mousedown", (event) => {
+    if (event.button === 1 && PANES.active) event.preventDefault();
+  });
+  element.addEventListener("auxclick", (event) => {
+    if (event.button !== 1 || !PANES.active) return;
+    const slug = typeof getSlug === "function" ? getSlug(event) : getSlug;
+    if (!slug) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const resolved = typeof options === "function" ? options(event) : options;
+    openInNewPane(slug, resolved);
+  });
 }
 
 function movePane(sourceId, targetId, zone) {
@@ -1709,7 +1837,7 @@ function handleBodyDoubleClick(event, paneId) {
 
 function openItem(pane, item, element, options = {}) {
   if (item.kind === "channel") {
-    if (options.newPane) splitPane(pane.id, "row", item.slug);
+    if (options.newPane) openInNewPane(item.slug, { from: pane.id });
     else openInPane(pane, item.slug);
     return;
   }
@@ -2423,6 +2551,7 @@ async function transferItems({ items, sourceChannel, targetChannel, targetStore,
   entry.commit({
     ...(doMove ? moveSteps(sourceFacts, targetFacts) : additionSteps(targetFacts)),
     message: `${verb} ${noun} to "${targetChannel.title || "channel"}"${skippedNote}`,
+    actions: targetStore ? [] : revealActions(targetChannel),
   });
 }
 
@@ -2749,12 +2878,23 @@ function paneDialog({ title, note, fields = [], submitLabel = "save", danger = f
         input = paneEl("textarea");
         input.rows = field.rows || 4;
       } else if (field.type === "select") {
-        input = paneEl("select");
-        field.options.forEach(([value, text]) => {
-          const option = paneEl("option", "", text);
-          option.value = value;
-          input.appendChild(option);
+        // The app's drawn dropdown (as in the toolbar), with a hidden field
+        // carrying the value for the form.
+        input = paneEl("input");
+        input.type = "hidden";
+        const values = field.options.map(([value]) => value);
+        const labels = Object.fromEntries(field.options);
+        const initial = values.includes(field.value) ? field.value : values[0];
+        const dropdown = createFileDropdown({
+          value: initial,
+          options: values,
+          labels,
+          title: field.label,
+          className: "pane-dialog-dropdown",
+          onChange: (value) => { input.value = value; },
         });
+        field = { ...field, value: initial };
+        label.appendChild(dropdown);
       } else {
         input = paneEl("input");
         input.type = "text";
@@ -2801,6 +2941,8 @@ function paneDialog({ title, note, fields = [], submitLabel = "save", danger = f
       resolve(value);
     };
     const onKey = (event) => {
+      // An open dropdown takes Escape for itself.
+      if (event.key === "Escape" && openFileDropdown) return;
       if (event.key === "Escape") {
         event.stopPropagation();
         close(null);
@@ -2824,7 +2966,7 @@ function paneDialog({ title, note, fields = [], submitLabel = "save", danger = f
       if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) content.requestSubmit();
     });
     setup?.(inputs, content);
-    const first = confirmInput || Object.values(inputs)[0] || submit;
+    const first = confirmInput || Object.values(inputs).find((input) => input.type !== "hidden") || submit;
     setTimeout(() => first.focus(), 0);
   });
 }
@@ -2833,7 +2975,8 @@ function closePaneMenu() {
   document.querySelector(".pane-menu")?.remove();
 }
 
-function openMenu(items, x, y) {
+// `align: "right"` puts the menu's right edge at x (menus under a button).
+function openMenu(items, x, y, { align = "left" } = {}) {
   closePaneMenu();
   const menu = paneEl("div", "pane-menu");
   menu.setAttribute("role", "menu");
@@ -2852,7 +2995,8 @@ function openMenu(items, x, y) {
   });
   document.body.appendChild(menu);
   const rect = menu.getBoundingClientRect();
-  menu.style.left = `${Math.max(4, Math.min(x, window.innerWidth - rect.width - 4))}px`;
+  const left = align === "right" ? x - rect.width : x;
+  menu.style.left = `${Math.max(4, Math.min(left, window.innerWidth - rect.width - 4))}px`;
   menu.style.top = `${Math.max(4, Math.min(y, window.innerHeight - rect.height - 4))}px`;
   menu.querySelector("button:not(:disabled)")?.focus();
 }
@@ -2872,9 +3016,10 @@ function openPaneMenu(pane, anchor) {
     { label: "delete channel…", danger: true, disabled: !isChannel || !loggedIn || info.can?.destroy === false, action: () => deleteChannelFlow(pane) },
     "-",
     { label: "refresh", disabled: !store, action: () => reloadStore(store) },
+    { label: "duplicate in new pane", disabled: !pane.slug, action: () => openInNewPane(pane.slug, { from: pane.id, like: pane }) },
     { label: "open on are.na", disabled: !info, action: () => window.open(isChannel ? info.arenaUrl : `https://www.are.na/${pane.slug.slice(1)}`, "_blank", "noopener") },
     { label: "close pane", disabled: allPanes().length <= 1, action: () => closePane(pane.id) },
-  ], rect.right - 180, rect.bottom + 4);
+  ], rect.right, rect.bottom + 4, { align: "right" });
 }
 
 function handleBodyContextMenu(event, paneId) {
@@ -2912,7 +3057,9 @@ function paneItemMenu(pane, card) {
   const single = items.length === 1;
   return [
     { label: item.kind === "channel" ? "open" : "open details", disabled: !single, action: () => openItem(pane, item, card) },
-    { label: "open in new pane", disabled: !single || item.kind !== "channel", action: () => openItem(pane, item, card, { newPane: true }) },
+    single && item.kind === "channel"
+      ? { label: "open in new pane", hint: "⌘/Ctrl-double-click or middle-click", action: () => openItem(pane, item, card, { newPane: true }) }
+      : null,
     { label: "edit…", disabled: !single || !canEditItem(item), action: () => editItemFlow(item) },
     "-",
     // Dragging to another pane does this too; these work with one pane and on
@@ -2932,7 +3079,7 @@ function paneItemMenu(pane, card) {
     "-",
     { label: "view on are.na", disabled: !single, action: () => window.open(item.arenaUrl, "_blank", "noopener") },
     { label: "copy link", disabled: !single, action: () => navigator.clipboard?.writeText(item.arenaUrl).then(() => showToast({ message: "Link copied", seconds: 2 })) },
-  ];
+  ].filter(Boolean);
 }
 
 async function paneTransferFlow(pane, items, move) {
@@ -3077,13 +3224,21 @@ const VISIBILITY_OPTIONS = [
 
 async function createChannelFlow(pane, { onCreated = null } = {}) {
   if (!requireWriteAccess()) return;
+  const target = pane || (PANES.active ? focusedPane() : null);
+  // In File mode a pane that already shows something keeps it: the new
+  // channel opens beside it by default, ready to drag blocks into.
+  const askWhere = Boolean(PANES.active && !onCreated && target?.slug);
+  const fields = [
+    { name: "title", label: "title", required: true },
+    { name: "visibility", label: "visibility", type: "select", options: VISIBILITY_OPTIONS, value: "closed" },
+    { name: "description", label: "description (markdown)", type: "textarea", rows: 3 },
+  ];
+  if (askWhere) {
+    fields.push({ name: "openIn", label: "open in", type: "select", options: [["new", "a new pane"], ["this", "this pane"]], value: "new" });
+  }
   const values = await paneDialog({
     title: "New channel",
-    fields: [
-      { name: "title", label: "title", required: true },
-      { name: "visibility", label: "visibility", type: "select", options: VISIBILITY_OPTIONS, value: "closed" },
-      { name: "description", label: "description (markdown)", type: "textarea", rows: 3 },
-    ],
+    fields,
     submitLabel: "create",
   });
   if (!values?.title?.trim()) return;
@@ -3094,8 +3249,8 @@ async function createChannelFlow(pane, { onCreated = null } = {}) {
       description: values.description.trim(),
     });
     STATE.myChannels = null;
-    const target = pane || (PANES.active ? focusedPane() : null);
     if (onCreated) onCreated(channel);
+    else if (askWhere && values.openIn !== "this") openInNewPane(channel.slug, { from: target.id });
     else if (target) openInPane(target, channel.slug);
     showToast({ message: `Created "${channel.title}"`, seconds: 3 });
   } catch (error) {
@@ -3252,6 +3407,17 @@ function handlePanesKeydown(event) {
     if (event.code === "KeyW" && pane) {
       event.preventDefault();
       closePane(pane.id);
+      return;
+    }
+    // ⌥1–9 jumps to a pane, in reading order.
+    const digit = /^Digit([1-9])$/.exec(event.code);
+    if (digit) {
+      const target = allPanes()[Number(digit[1]) - 1];
+      if (target) {
+        event.preventDefault();
+        setFocusedPane(target.id);
+        flashPane(target.id);
+      }
       return;
     }
   }

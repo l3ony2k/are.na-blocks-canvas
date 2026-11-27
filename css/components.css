@@ -697,6 +697,69 @@
     white-space: nowrap;
 }
 
+/* File mode: each connection row carries an "open in new pane" button. */
+.connection-row {
+    display: flex;
+    align-items: stretch;
+    border-bottom: 1px solid var(--internal-border);
+}
+
+.connection-row:last-of-type {
+    border-bottom: none;
+}
+
+.connection-row .connection-item {
+    flex: 1 1 auto;
+    min-width: 0;
+    border-bottom: none;
+}
+
+.connection-new-pane {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    padding: 0;
+    background: none;
+    border: none;
+    border-left: 1px solid var(--internal-border);
+    color: var(--text-color);
+    cursor: pointer;
+    opacity: 0;
+}
+
+.connection-row:hover .connection-new-pane,
+.connection-new-pane:focus-visible {
+    opacity: 0.6;
+}
+
+.connection-new-pane:hover {
+    opacity: 1 !important;
+    background-color: var(--button-hover);
+}
+
+.connection-new-pane:focus-visible {
+    outline: 2px solid var(--focus-color);
+    outline-offset: -2px;
+}
+
+@media (hover: none) {
+    .connection-new-pane {
+        opacity: 0.6;
+        width: 40px;
+    }
+}
+
+.detail-action-new-pane {
+    gap: 8px;
+}
+
+.detail-action-new-pane .pane-icon {
+    flex: 0 0 auto;
+}
+
+
 .connections-load-more {
     width: 100%;
     padding: 6px 8px;
@@ -800,7 +863,7 @@
     /* Sized to its text up to the screen width: with left: 50% alone it
        would only get half the screen and wrap early on phones. */
     width: max-content;
-    max-width: min(520px, calc(100vw - 24px));
+    max-width: min(680px, calc(100vw - 24px));
     background-color: var(--detail-bg);
     border: 2px solid var(--detail-border);
     box-shadow: 4px 4px 8px rgba(0, 0, 0, 0.35);
@@ -868,8 +931,19 @@
     line-height: 1.5;
 }
 
-#user-detail-info .detail-action-button {
+.detail-action-row {
+    display: flex;
+    align-items: stretch;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+#user-detail-info .detail-action-row {
     margin-top: 12px;
+}
+
+#user-detail-info .detail-action-row:first-child {
+    margin-top: 0;
 }
 
 /* Shared detail actions. Navigation is visually primary; collection actions

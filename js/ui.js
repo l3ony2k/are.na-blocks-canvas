@@ -287,20 +287,50 @@ function addMetaItem(label, value, linkHref, isHTML = false, valueClassName = ""
   return item;
 }
 
-function navigateToChannel(slug, forceRefresh = false) {
+function navigateToChannel(slug, forceRefresh = false, event = null) {
   if (!slug) {
     return;
   }
   closeAllDetailViews();
+  if (canOpenPanes() && wantsNewPane(event)) {
+    openInNewPane(slug);
+    return;
+  }
   router.navigate(String(slug), true, forceRefresh);
 }
 
-function navigateToUser(userSlug) {
+function navigateToUser(userSlug, event = null) {
   if (!userSlug) {
     return;
   }
   closeAllDetailViews();
+  if (canOpenPanes() && wantsNewPane(event)) {
+    openInNewPane(`@${userSlug}`);
+    return;
+  }
   router.navigate(`@${userSlug}`);
+}
+
+// File mode is open, so channels can open beside the current one.
+function canOpenPanes() {
+  return typeof PANES !== "undefined" && PANES.active && typeof openInNewPane === "function";
+}
+
+// "Open in New Pane" for the detail view's action rows (File mode only).
+function makeNewPaneButton(slug) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "detail-action-button detail-action-secondary detail-action-new-pane";
+  button.title = "Open beside the current pane (⌘/Ctrl-click or middle-click anywhere does the same)";
+  if (typeof paneIcon === "function") {
+    button.appendChild(paneIcon("split-right"));
+  }
+  button.appendChild(document.createTextNode("Open in New Pane"));
+  button.addEventListener("click", () => {
+    closeAllDetailViews();
+    openInNewPane(slug);
+  });
+  return button;
 }
 
 function previewUser(userSlug, options = {}) {
@@ -328,7 +358,11 @@ function previewChannel(slug, options = {}) {
   if (!isCurrentChannel) {
     detailOptions.primaryActionLabel = "→ Go to Channel";
     detailOptions.primaryActionKind = "primary";
-    detailOptions.primaryAction = () => navigateToChannel(normalizedSlug);
+    detailOptions.primaryAction = (event) => navigateToChannel(normalizedSlug, false, event);
+  }
+  if (canOpenPanes()) {
+    // Also for the channel already open: a second view of it (another sort).
+    detailOptions.extraActions = [...(detailOptions.extraActions || []), () => makeNewPaneButton(normalizedSlug)];
   }
 
   return showChannelDetailBySlug(normalizedSlug, detailOptions);
@@ -550,7 +584,15 @@ async function populateConnectionsSection(slot, status, item, requestToken) {
 
       row.appendChild(title);
       row.appendChild(info);
-      row.addEventListener("click", () => {
+      const channelSlug = String(channel.slug || channel.id);
+      const channelTitle = channel.title || "Untitled Channel";
+      row.addEventListener("click", (event) => {
+        // ⌘/Ctrl-click opens beside and keeps this list open, like a
+        // browser's new tab, so several can be popped out in a row.
+        if (canOpenPanes() && wantsNewPane(event)) {
+          openInNewPane(channelSlug, { announce: channelTitle });
+          return;
+        }
         // Stack the new channel panel on top of the current detail instead
         // of replacing it, closing it comes right back here.
         previewChannel(channel.slug || channel.id, {
@@ -561,10 +603,25 @@ async function populateConnectionsSection(slot, status, item, requestToken) {
         });
       });
 
+      let entry = row;
+      if (canOpenPanes()) {
+        bindMiddleClickNewPane(row, channelSlug, { announce: channelTitle });
+        entry = document.createElement("div");
+        entry.className = "connection-row";
+        const newPane = document.createElement("button");
+        newPane.type = "button";
+        newPane.className = "connection-new-pane";
+        newPane.title = `Open "${channelTitle}" in a new pane`;
+        newPane.setAttribute("aria-label", newPane.title);
+        newPane.appendChild(paneIcon("split-right"));
+        newPane.addEventListener("click", () => openInNewPane(channelSlug, { announce: channelTitle }));
+        entry.append(row, newPane);
+      }
+
       if (loadMoreButton && loadMoreButton.parentElement === list) {
-        list.insertBefore(row, loadMoreButton);
+        list.insertBefore(entry, loadMoreButton);
       } else {
-        list.appendChild(row);
+        list.appendChild(entry);
       }
     });
   }
@@ -897,7 +954,10 @@ function createSearchableList(options = {}) {
 
       row.appendChild(label);
       row.appendChild(info);
-      row.addEventListener("click", () => item.onSelect(row));
+      row.addEventListener("click", (event) => item.onSelect(row, event));
+      if (item.newPaneSlug && canOpenPanes()) {
+        bindMiddleClickNewPane(row, item.newPaneSlug, { announce: item.label });
+      }
       rowsContainer.appendChild(row);
     });
   }
@@ -986,7 +1046,11 @@ async function connectItemToChannel(item, connectableType, channel, row) {
       position: null,
     }];
     markSlugDirty(channel.slug);
-    entry.commit({ ...additionSteps(facts), message: `Connected to "${channel.title || "channel"}"` });
+    entry.commit({
+      ...additionSteps(facts),
+      message: `Connected to "${channel.title || "channel"}"`,
+      actions: typeof revealActions === "function" ? revealActions(channel) : [],
+    });
   } catch (error) {
     entry.abort();
     row.disabled = false;
@@ -1021,18 +1085,26 @@ function showToast(options = {}) {
   message.textContent = options.message || "";
   toast.appendChild(message);
 
+  // One action (actionLabel/onAction) or several ({ label, onAction } list).
+  const actions = [];
   if (options.actionLabel && typeof options.onAction === "function") {
+    actions.push({ label: options.actionLabel, onAction: options.onAction });
+  }
+  (options.actions || []).forEach((entry) => {
+    if (entry?.label && typeof entry.onAction === "function") actions.push(entry);
+  });
+  actions.forEach((entry) => {
     const action = document.createElement("button");
     action.type = "button";
     action.className = "toast-action";
-    action.textContent = options.actionLabel;
+    action.textContent = entry.label;
     action.addEventListener("click", () => {
       clearInterval(toast._countdownId);
       toast.remove();
-      options.onAction();
+      entry.onAction();
     });
     toast.appendChild(action);
-  }
+  });
 
   const dismiss = document.createElement("button");
   dismiss.type = "button";
@@ -1095,6 +1167,10 @@ function renderChannelDetailContent(channelData, followerCount, options = {}) {
     actionButton.addEventListener("click", options.primaryAction);
     actionRow.appendChild(actionButton);
   }
+  (options.extraActions || []).forEach((build) => {
+    const button = build();
+    if (button) actionRow.appendChild(button);
+  });
 
   textInfo.appendChild(actionRow);
 
@@ -1274,10 +1350,11 @@ function showHelpView() {
         <li>Each pane shows a channel, an <b>@user</b> or your feed (<b>!feed</b>) in grid or list view, in channel order or by date added; more loads as you scroll</li>
         <li>Split a pane right or down from its header, drag a header onto another pane to dock or swap it, and drag the gaps to resize</li>
         <li>Click a pane title to open another channel or <b>@user</b> in it; double click a channel to step into it</li>
+        <li><b>Open in a new pane</b>: ⌘/Ctrl-click or middle-click any channel, user or feed link (the address bar list, ⌘/Ctrl + Enter in the address bar, block connections, history, the ✶✶ menu), ⌘/Ctrl-double-click a channel card, or use the <b>new pane</b> buttons. An empty pane is filled first; otherwise the pane splits along its longer side</li>
         <li>Drag blocks to another pane or onto a channel card to <b>connect</b> them, hold <b>⌥/Alt</b> to <b>move</b> them instead, or drag within a pane to reorder (in position order)</li>
         <li>Drop files, links or text from your computer onto a pane to add them, or paste with ⌘/Ctrl + V</li>
         <li>Right click for edit, remove and more; the ··· menu creates, edits and deletes channels</li>
-        <li>Keys: ⌘/Ctrl + A select all, Delete removes from the channel, E edits, Enter opens, ⌥ + arrows switch panes, ⌥ + \\ / ⌥ + - split, ⌥ + W closes</li>
+        <li>Keys: ⌘/Ctrl + A select all, Delete removes from the channel, E edits, Enter opens, ⌥ + arrows or ⌥ + 1–9 switch panes, ⌥ + \\ / ⌥ + - split, ⌥ + W closes</li>
         <li>Changes need a login with a <b>write</b> scope token. Removing blocks and moving them out of a channel ask first</li>
         <li>Every change can be undone from the notice that follows, or with <b>⌘/Ctrl + Z</b>; redo with <b>⌘/Ctrl + Shift + Z</b> (or Ctrl + Y). The last 20 changes are kept until you reload</li>
       </ul>
@@ -1349,13 +1426,23 @@ async function showUserDetail(userSlug) {
     }
 
     const resolvedSlug = profile.slug || userSlug;
+    // A flex row like the channel preview's, so buttons line up by their
+    // boxes, not by text baseline (the icon shifts the baseline).
+    const actions = document.createElement("div");
+    actions.className = "detail-action-row";
     if (STATE.channelSlugs[0] !== `@${resolvedSlug}`) {
       const browseButton = document.createElement("button");
       browseButton.type = "button";
       browseButton.className = "detail-action-button detail-action-primary";
       browseButton.textContent = "→ Browse Channels";
-      browseButton.addEventListener("click", () => navigateToUser(resolvedSlug));
-      info.appendChild(browseButton);
+      browseButton.addEventListener("click", (event) => navigateToUser(resolvedSlug, event));
+      actions.appendChild(browseButton);
+    }
+    if (canOpenPanes()) {
+      actions.appendChild(makeNewPaneButton(`@${resolvedSlug}`));
+    }
+    if (actions.childElementCount) {
+      info.appendChild(actions);
     }
     wrapper.appendChild(info);
     detailContent.appendChild(wrapper);
@@ -1415,7 +1502,12 @@ async function showHistoryView() {
       labelClassName: getVisibilityClass(entry.visibility),
       info: formatRelativeTime(entry.timestamp),
       keywords: `${entry.title || ""} ${entry.slug}`,
-      onSelect: () => {
+      newPaneSlug: entry.slug,
+      onSelect: (row, event) => {
+        if (canOpenPanes() && wantsNewPane(event)) {
+          openInNewPane(entry.slug, { announce: entry.title || entry.slug });
+          return;
+        }
         closeAllDetailViews();
         router.navigate(entry.slug);
       },
@@ -1437,10 +1529,11 @@ function initHeaderBar() {
       if (activeChannel) {
         hideChannelDropdown();
         slugInput.blur();
-        router.navigate(activeChannel, true, false);
+        if (canOpenPanes() && wantsNewPane(event)) openInNewPane(activeChannel);
+        else router.navigate(activeChannel, true, false);
         return;
       }
-      handleGoButtonClick();
+      handleGoButtonClick(event);
     }
   });
 
@@ -1484,7 +1577,7 @@ function initHeaderBar() {
   });
 }
 
-function handleGoButtonClick() {
+function handleGoButtonClick(event = null) {
   const input = document.getElementById("channel-slug-input");
   const newSlug = input.value.trim();
   if (newSlug) {
@@ -1492,6 +1585,12 @@ function handleGoButtonClick() {
       hideChannelDropdown();
     }
     input.blur();
+    // ⌘/Ctrl+Enter or ⌘/Ctrl-click GO opens beside the focused pane.
+    if (canOpenPanes() && wantsNewPane(event)) {
+      const slug = typeof parseSlugInput === "function" ? parseSlugInput(newSlug) : newSlug;
+      if (slug) openInNewPane(slug);
+      return;
+    }
     router.navigate(newSlug, true, true);
   }
 }

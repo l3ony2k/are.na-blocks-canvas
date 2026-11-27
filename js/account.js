@@ -136,12 +136,19 @@ function makeMenuItem(label, onClick) {
   const button = document.createElement("button");
   button.type = "button";
   button.textContent = label;
-  button.addEventListener("click", () => {
+  button.addEventListener("click", (event) => {
     closeAppMenu();
-    onClick();
+    onClick(event);
   });
   item.appendChild(button);
   return item;
+}
+
+// Menu entries open in place, or beside the focused pane on ⌘/Ctrl-click in
+// File mode.
+function openFromMenu(slug, event) {
+  if (canOpenPanes() && wantsNewPane(event)) openInNewPane(slug);
+  else router.navigate(slug);
 }
 
 function makeSubmenuItem(label, options = {}) {
@@ -263,8 +270,8 @@ function rebuildAppMenu() {
 
   if (isLoggedIn()) {
     menu.appendChild(
-      makeMenuItem("feed", () => {
-        router.navigate("!feed");
+      makeMenuItem("feed", (event) => {
+        openFromMenu("!feed", event);
       }),
     );
 
@@ -280,9 +287,9 @@ function rebuildAppMenu() {
     );
     if (STATE.currentUser.slug) {
       account.submenu.appendChild(
-        makeSubmenuAction("browse my profile", () => {
+        makeSubmenuAction("browse my profile", (event) => {
           closeAppMenu();
-          router.navigate(`@${STATE.currentUser.slug}`);
+          openFromMenu(`@${STATE.currentUser.slug}`, event);
         }),
       );
       account.submenu.appendChild(
@@ -345,12 +352,16 @@ async function populateHistorySubmenu(submenu) {
     const button = makeSubmenuRow(
       entry.title || entry.slug,
       formatRelativeTime(entry.timestamp),
-      () => {
+      (event) => {
         closeAppMenu();
-        router.navigate(entry.slug);
+        openFromMenu(entry.slug, event);
       },
       getVisibilityClass(entry.visibility),
     );
+    bindMiddleClickNewPane(button, () => {
+      closeAppMenu();
+      return entry.slug;
+    });
     button.title = entry.slug;
     submenu.appendChild(button);
   });
@@ -813,10 +824,17 @@ function renderDropdownGroup(
 
     row.appendChild(title);
     row.appendChild(count);
-    row.addEventListener("click", () => {
+    row.addEventListener("click", (event) => {
       hideChannelDropdown();
       document.getElementById("channel-slug-input").blur();
-      router.navigate(row.dataset.slug, true, false);
+      // ⌘/Ctrl-click opens beside the focused pane in File mode.
+      if (canOpenPanes() && wantsNewPane(event)) openInNewPane(row.dataset.slug);
+      else router.navigate(row.dataset.slug, true, false);
+    });
+    bindMiddleClickNewPane(row, () => {
+      hideChannelDropdown();
+      document.getElementById("channel-slug-input").blur();
+      return row.dataset.slug;
     });
     dropdown.appendChild(row);
   });
