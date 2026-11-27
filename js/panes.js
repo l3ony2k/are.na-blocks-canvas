@@ -162,7 +162,12 @@ function channelName(channel) {
   return channel.title || "channel";
 }
 
-function itemsNoun(count) {
+// "3 items", or the item's own (shortened) title when it's the only one.
+function itemsNoun(count, items = null) {
+  if (count === 1 && items?.length === 1) {
+    const title = getFileTitle(items[0]);
+    return `"${title.length > 40 ? `${title.slice(0, 39)}…` : title}"`;
+  }
   return count === 1 ? "1 item" : `${count} items`;
 }
 
@@ -2479,7 +2484,7 @@ async function reorderItems(store, keys, anchorKey) {
   markSlugDirty(store.slug);
 
   const channel = store.info;
-  const noun = itemsNoun(keys.length);
+  const noun = itemsNoun(keys.length, store.items.filter((item) => moving.has(item.key)));
   const entry = beginHistoryEntry(`reordered ${noun} in "${channelName(channel)}"`);
   const steps = {
     undo: () => reorderChannelTo(channel, fromKeys, moving),
@@ -2594,7 +2599,7 @@ async function transferItems({ items, sourceChannel, targetChannel, targetStore 
     return;
   }
   const doMove = Boolean(move && sourceChannel);
-  const label = (verb, count) => `${verb} ${itemsNoun(count)} to "${target}"`;
+  const label = (verb, count) => `${verb} ${itemsNoun(count, list)} to "${target}"`;
   const entry = beginHistoryEntry(label(doMove ? "moved" : "connected", list.length));
   const targetFacts = [];
   const sourceFacts = doMove ? list.map((item) => connectionFact(item, sourceChannel)) : [];
@@ -2663,7 +2668,7 @@ async function transferItems({ items, sourceChannel, targetChannel, targetStore 
   const skippedNote = skipped ? ` (${skipped} already there)` : "";
   entry.commit({
     ...(doMove ? moveSteps(sourceFacts, targetFacts) : additionSteps(targetFacts)),
-    message: `${doMove ? "Moved" : "Connected"} ${itemsNoun(list.length)} to "${target}"${skippedNote}`,
+    message: `${doMove ? "Moved" : "Connected"} ${itemsNoun(list.length, list)} to "${target}"${skippedNote}`,
     actions: targetStore ? [] : revealActions(targetChannel),
   });
 }
@@ -2736,7 +2741,7 @@ async function removeFromChannel(items, channel) {
   // looks it up.
   const list = items.filter(isConfirmed);
   if (!list.length || !(await confirmRemoval(list, channel))) return;
-  const label = (count) => `removed ${itemsNoun(count)} from "${channelName(channel)}"`;
+  const label = (count) => `removed ${itemsNoun(count, list)} from "${channelName(channel)}"`;
   const entry = beginHistoryEntry(label(list.length));
   const facts = list.map((item) => connectionFact(item, channel));
   hideFactsLocally(facts);
@@ -2755,7 +2760,7 @@ async function removeFromChannel(items, channel) {
     reloadChannels([channel]);
     return;
   }
-  entry.commit({ ...removalSteps(facts), message: `Removed ${itemsNoun(list.length)} from "${channelName(channel)}"` });
+  entry.commit({ ...removalSteps(facts), message: `Removed ${itemsNoun(list.length, list)} from "${channelName(channel)}"` });
 }
 
 function removeItems(pane, items) {
