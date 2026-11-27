@@ -1,0 +1,330 @@
+// Undo / redo for every change the app makes to Are.na, in all modes.
+//
+// An action opens a history entry when it starts (so ⌘Z pressed mid-action
+// waits for it instead of undoing the one before), then commits the steps
+// that reverse and repeat it. Connection changes (connect, move, remove, add)
+// are recorded as plain facts — block, channel, connection, position — so
+// undo and redo are just "connect these" / "disconnect these" and work the
+// same whichever view started them. Undo and redo run one at a time through
+// the rate-limited write queue, and the affected views reload from Are.na
+// afterwards so the screen matches the server even after a partial failure.
+
+const HISTORY_LIMIT = 20;
+const HISTORY = { undo: [], redo: [], queue: Promise.resolve() };
+const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+const UNDO_KEY_LABEL = IS_MAC ? "⌘Z" : "Ctrl+Z";
+// The shortcut is only worth mentioning where there's a keyboard.
+const UNDO_HINT = window.matchMedia("(hover: hover) and (pointer: fine)").matches ? ` (${UNDO_KEY_LABEL})` : "";
+
+// --- Entries -----------------------------------------------------------------------
+
+function beginHistoryEntry(label) {
+  let settle;
+  const entry = {
+    label,
+    state: "pending",
+    settled: new Promise((resolve) => { settle = resolve; }),
+  };
+  // Finish the action: record how to reverse/repeat it and show the toast.
+  entry.commit = ({ undo, redo, refresh = null, message = label }) => {
+    if (entry.state !== "pending") return;
+    Object.assign(entry, { undo, redo, refresh, state: "done" });
+    settle();
+    showToast({
+      message,
+      actionLabel: "undo",
+      seconds: 6,
+      onAction: () => undoHistory(entry),
+    });
+  };
+  // The action didn't happen (cancelled or failed before changing anything).
+  entry.abort = () => {
+    if (entry.state !== "pending") return;
+    entry.state = "aborted";
+    dropHistoryEntry(entry);
+    settle();
+  };
+  HISTORY.undo.push(entry);
+  if (HISTORY.undo.length > HISTORY_LIMIT) HISTORY.undo.shift();
+  HISTORY.redo = [];
+  return entry;
+}
+
+function dropHistoryEntry(entry) {
+  HISTORY.undo = HISTORY.undo.filter((item) => item !== entry);
+  HISTORY.redo = HISTORY.redo.filter((item) => item !== entry);
+}
+
+// Serialize undo/redo so quick repeated presses run in order.
+function enqueueHistory(task) {
+  const run = HISTORY.queue.then(task, task);
+  HISTORY.queue = run.catch(() => {});
+  return run;
+}
+
+// The newest entry that actually happened (waits for one still running).
+async function takeEntry(stack, preferred) {
+  if (preferred) {
+    await preferred.settled;
+    return preferred.state === "done" && stack.includes(preferred) ? preferred : null;
+  }
+  while (stack.length) {
+    const entry = stack[stack.length - 1];
+    await entry.settled;
+    if (entry.state === "done" && stack.includes(entry)) return entry;
+    dropHistoryEntry(entry);
+  }
+  return null;
+}
+
+function undoHistory(preferred = null) {
+  return enqueueHistory(async () => {
+    const entry = await takeEntry(HISTORY.undo, preferred);
+    if (!entry) {
+      showToast({ message: "Nothing to undo", seconds: 2 });
+      return;
+    }
+    HISTORY.undo = HISTORY.undo.filter((item) => item !== entry);
+    await runHistoryStep(entry, "undo");
+  });
+}
+
+function redoHistory(preferred = null) {
+  return enqueueHistory(async () => {
+    const entry = await takeEntry(HISTORY.redo, preferred);
+    if (!entry) {
+      showToast({ message: "Nothing to redo", seconds: 2 });
+      return;
+    }
+    HISTORY.redo = HISTORY.redo.filter((item) => item !== entry);
+    await runHistoryStep(entry, "redo");
+  });
+}
+
+async function runHistoryStep(entry, direction) {
+  const undoing = direction === "undo";
+  showToast({ message: `${undoing ? "Undoing" : "Redoing"}: ${entry.label}…`, seconds: 600 });
+  try {
+    await entry[direction]();
+    (undoing ? HISTORY.redo : HISTORY.undo).push(entry);
+    showToast({
+      message: `${undoing ? "Undid" : "Redid"}: ${entry.label}`,
+      actionLabel: undoing ? "redo" : "undo",
+      seconds: 6,
+      onAction: () => (undoing ? redoHistory(entry) : undoHistory(entry)),
+    });
+  } catch (error) {
+    // The entry can't be trusted any more; drop it and show the server state.
+    dropHistoryEntry(entry);
+    const reason = error.status === 401 || error.status === 403
+      ? paneErrorMessage(error, undoing ? "Undo" : "Redo")
+      : error.message;
+    showToast({
+      message: `Couldn't ${direction}: ${entry.label}. ${error.partial ? `${error.partial} ` : ""}${reason}`,
+      seconds: 8,
+    });
+  } finally {
+    try {
+      entry.refresh?.();
+    } catch (error) {
+      console.error("History refresh failed:", error);
+    }
+  }
+}
+
+// --- Connection facts ------------------------------------------------------------
+// { blockId, type: "Block" | "Channel", channelId, slug, connectionId, position }
+
+function connectionFact(item, channel, connection = item.connection) {
+  return {
+    blockId: item.id,
+    type: item.kind === "channel" ? "Channel" : "Block",
+    channelId: channel.id,
+    slug: channel.slug,
+    connectionId: connection?.id ?? null,
+    position: connection?.position ?? null,
+  };
+}
+
+function factKey(fact) {
+  return `${fact.type}:${fact.blockId}`;
+}
+
+// Connect each fact back, lowest position first so each lands where it was.
+// A fact's position is the one the original request asked for: null means
+// "Are.na's default (top)", and redo repeats that rather than pinning the
+// number the server happened to report.
+async function connectFacts(facts) {
+  const ordered = facts.slice().sort((a, b) => (a.position || 0) - (b.position || 0));
+  let done = 0;
+  try {
+    for (const fact of ordered) {
+      const connection = await arenaAPI.createConnection(fact.blockId, fact.channelId, fact.type, {
+        position: fact.position || undefined,
+      });
+      fact.connectionId = connection.id;
+      done += 1;
+    }
+  } catch (error) {
+    if (done) error.partial = `${done} of ${facts.length} were restored.`;
+    throw error;
+  }
+}
+
+// Disconnect each fact. A connection that is already gone counts as done.
+async function disconnectFacts(facts) {
+  let done = 0;
+  try {
+    for (const fact of facts) {
+      if (fact.connectionId == null) fact.connectionId = await findConnectionId(fact);
+      if (fact.connectionId != null) {
+        try {
+          await arenaAPI.deleteConnection(fact.connectionId);
+        } catch (error) {
+          if (error.status !== 404) throw error;
+        }
+      }
+      fact.connectionId = null;
+      done += 1;
+    }
+  } catch (error) {
+    if (done) error.partial = `${done} of ${facts.length} were removed.`;
+    throw error;
+  }
+}
+
+// A connection made outside the history (e.g. a new upload) has no id yet:
+// look in what's loaded, then in the channel's newest contents.
+async function findConnectionId(fact) {
+  const matches = (item) => String(item.id) === String(fact.blockId)
+    && (item.kind === "channel") === (fact.type === "Channel")
+    && item.connection?.id != null;
+  for (const store of PANES.stores.values()) {
+    if (store.info && String(store.info.id) === String(fact.channelId)) {
+      const item = store.items.find(matches);
+      if (item) return item.connection.id;
+    }
+  }
+  if (String(STATE.currentChannelInfo?.id) === String(fact.channelId)) {
+    const item = STATE.allFetchedBlocks.find(matches);
+    if (item) return item.connection.id;
+  }
+  for (let page = 1; page <= 3; page += 1) {
+    const result = await arenaAPI.getChannelContentsPage(fact.slug || fact.channelId, page, 100, "position_desc");
+    const item = result.data.find(matches);
+    if (item) return item.connection.id;
+    if (!result.meta?.has_more_pages) break;
+  }
+  return null;
+}
+
+// Drop disconnected items from what's on screen right away; the refresh that
+// follows brings back anything reconnected.
+function hideFactsLocally(facts) {
+  const byChannel = new Map();
+  facts.forEach((fact) => {
+    if (!byChannel.has(fact.channelId)) byChannel.set(fact.channelId, new Set());
+    byChannel.get(fact.channelId).add(factKey(fact));
+  });
+  byChannel.forEach((keys, channelId) => removeKeysLocally(channelId, keys));
+}
+
+// Reload every view of the channels these facts touch, and forget caches.
+function refreshFactChannels(facts) {
+  const channels = new Map();
+  facts.forEach((fact) => channels.set(String(fact.channelId), fact.slug));
+  channels.forEach((slug, channelId) => {
+    if (slug) markSlugDirty(slug);
+    if (STATE.layoutMode === "file") {
+      reloadChannelStores(channelId);
+    } else if (String(STATE.currentChannelInfo?.id) === channelId) {
+      reloadView();
+    }
+  });
+}
+
+// Entry steps for "these connections were removed" (remove, and the source
+// half of a move) and "these were added" (connect, add, upload).
+function removalSteps(facts) {
+  return {
+    undo: () => connectFacts(facts),
+    redo: async () => {
+      hideFactsLocally(facts);
+      await disconnectFacts(facts);
+    },
+    refresh: () => refreshFactChannels(facts),
+  };
+}
+
+function additionSteps(facts) {
+  return {
+    undo: async () => {
+      hideFactsLocally(facts);
+      await disconnectFacts(facts);
+    },
+    redo: () => connectFacts(facts),
+    refresh: () => refreshFactChannels(facts),
+  };
+}
+
+// A move: undo puts the source back before taking the copy away, so a
+// failure half way never leaves the block in neither channel.
+function moveSteps(sourceFacts, targetFacts) {
+  return {
+    undo: async () => {
+      await connectFacts(sourceFacts);
+      hideFactsLocally(targetFacts);
+      await disconnectFacts(targetFacts);
+    },
+    redo: async () => {
+      await connectFacts(targetFacts);
+      hideFactsLocally(sourceFacts);
+      await disconnectFacts(sourceFacts);
+    },
+    refresh: () => refreshFactChannels(sourceFacts.concat(targetFacts)),
+  };
+}
+
+// --- Confirmation ------------------------------------------------------------------
+
+// Ask before a destructive action. Enter confirms, Esc cancels.
+async function confirmAction({ title, note, confirmLabel }) {
+  const values = await paneDialog({ title, note, fields: [], submitLabel: confirmLabel, danger: true });
+  return values !== null;
+}
+
+function describeItems(items) {
+  return items.length === 1 ? `"${getFileTitle(items[0])}"` : `${items.length} items`;
+}
+
+function confirmRemoval(items, channel) {
+  const one = items.length === 1;
+  return confirmAction({
+    title: `Remove ${describeItems(items)}?`,
+    note: `${one ? "It" : "They"} will be removed from "${channel.title || "this channel"}". ${one ? "The block stays" : "The blocks stay"} on Are.na and in any other channels. You can undo this${UNDO_HINT}.`,
+    confirmLabel: "remove",
+  });
+}
+
+function confirmMove(items, source, target) {
+  return confirmAction({
+    title: `Move ${describeItems(items)} to "${target.title || "channel"}"?`,
+    note: `${items.length === 1 ? "It" : "They"} will be removed from "${source.title || "this channel"}". You can undo this${UNDO_HINT}.`,
+    confirmLabel: "move",
+  });
+}
+
+// --- Keyboard ------------------------------------------------------------------------
+
+document.addEventListener("keydown", (event) => {
+  if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
+  const key = event.key.toLowerCase();
+  const isUndo = key === "z" && !event.shiftKey;
+  const isRedo = (key === "z" && event.shiftKey) || (key === "y" && event.ctrlKey && !event.metaKey);
+  if (!isUndo && !isRedo) return;
+  // Text fields keep their own undo; dialogs are mid-decision.
+  if (isTypingTarget(event.target) || document.querySelector(".modal-dialog.pane-dialog")) return;
+  event.preventDefault();
+  if (isUndo) undoHistory();
+  else redoHistory();
+});

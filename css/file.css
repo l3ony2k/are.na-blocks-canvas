@@ -38,16 +38,6 @@
   opacity: 0.38;
 }
 
-#file-browser {
-  position: fixed;
-  inset: 35px 0 0;
-  display: flex;
-  flex-direction: column;
-  background: transparent;
-  z-index: 5;
-  user-select: none;
-}
-
 .file-toolbar {
   height: 35px;
   min-height: 35px;
@@ -62,9 +52,7 @@
   font-size: 14px;
 }
 
-.file-toolbar button,
-.file-toolbar select,
-.file-search {
+.file-toolbar button {
   height: 24px;
   padding: 0 5px;
   color: var(--text-color);
@@ -76,8 +64,7 @@
   white-space: nowrap;
 }
 
-.file-toolbar button,
-.file-toolbar select {
+.file-toolbar button {
   cursor: pointer;
 }
 
@@ -89,54 +76,6 @@
 .file-toolbar button:disabled {
   opacity: 0.38;
   cursor: default;
-}
-
-.file-search {
-  width: min(260px, 28vw);
-  min-width: 120px;
-  background: var(--block-bg);
-}
-
-.file-filter-wrap {
-  position: relative;
-  flex: 0 0 auto;
-}
-
-.file-filter-button {
-  min-width: 48px;
-}
-
-.file-filter-menu {
-  position: fixed;
-  display: none;
-  min-width: 150px;
-  background: var(--header-bg);
-  border: 1px solid var(--header-border);
-  box-shadow: 3px 3px 6px rgba(0, 0, 0, 0.25);
-  z-index: 10005;
-}
-
-.file-filter-menu.show {
-  display: flex;
-  flex-direction: column;
-}
-
-.file-filter-menu label {
-  display: flex;
-  gap: 7px;
-  align-items: center;
-  padding: 6px 8px;
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.file-filter-menu label:hover {
-  background: var(--button-hover);
-}
-
-.file-filter-menu input {
-  margin: 0;
-  accent-color: var(--text-color);
 }
 
 .file-toolbar-spacer {
@@ -161,20 +100,92 @@
   min-width: 42px;
 }
 
-.file-sort-select {
+/* Drawn dropdown (sort): toolbar button with a chevron, menu like the mode menu. */
+.file-toolbar .file-dropdown {
   min-width: 84px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 0 7px 0 7px;
+}
+
+.file-dropdown-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.file-dropdown-chevron {
+  flex: 0 0 auto;
+  width: 10px;
+  height: 10px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.7;
+  transition: transform 120ms ease;
+}
+
+.file-dropdown.open {
+  background: var(--button-hover);
+}
+
+.file-dropdown.open .file-dropdown-chevron {
+  transform: rotate(180deg);
+}
+
+.file-dropdown-menu {
+  position: fixed;
+  z-index: 10008;
+  display: flex;
+  flex-direction: column;
+  background: var(--header-bg);
+  border: 1px solid var(--header-border);
+  box-shadow: 3px 3px 6px rgba(0, 0, 0, 0.25);
+  font-size: 14px;
+}
+
+.file-dropdown-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px 6px 7px;
+  color: var(--text-color);
+  background: none;
+  border: 0;
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+/* Checkmark column so the current choice is marked and labels line up. */
+.file-dropdown-option::before {
+  content: "";
+  width: 1ch;
+  flex: 0 0 auto;
+}
+
+.file-dropdown-option[aria-selected="true"]::before {
+  content: "✓";
+}
+
+.file-dropdown-option:hover,
+.file-dropdown-option:focus-visible {
+  background: var(--button-hover);
+  outline: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .file-dropdown-chevron { transition: none; }
 }
 
 .file-direction-button {
   width: 28px;
   padding: 0 !important;
-}
-
-.file-contents {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  background: transparent;
 }
 
 .file-grid {
@@ -315,13 +326,6 @@
 .file-card-small .file-item-meta {
   margin-top: 2px;
   font-size: 10px;
-}
-
-.file-list-frame {
-  width: 100%;
-  height: 100%;
-  min-height: 0;
-  padding: 12px;
 }
 
 .file-list-scroller {
@@ -468,20 +472,14 @@
 .file-table td:nth-child(7),
 .file-table th:nth-child(7) { max-width: 12ch; }
 
-.file-empty {
-  padding: 30px;
-  text-align: center;
-  opacity: 0.55;
-}
-
 :root:not([data-theme="dark"]):not([data-theme="system"])
-  :is(.file-toolbar button, .file-toolbar select, .file-search) {
+  .file-toolbar button {
   border-color: var(--internal-border);
 }
 
 @media (prefers-color-scheme: light) {
   :root[data-theme="system"]
-    :is(.file-toolbar button, .file-toolbar select, .file-search) {
+    .file-toolbar button {
     border-color: var(--internal-border);
   }
 }
@@ -494,22 +492,12 @@
     gap: 5px;
   }
 
-  .file-toolbar button,
-  .file-toolbar select,
-  .file-search {
+  .file-toolbar button {
     height: 32px;
-  }
-
-  .file-search {
-    width: 150px;
   }
 
   .file-grid {
     gap: 7px;
-    padding: 7px;
-  }
-
-  .file-list-frame {
     padding: 7px;
   }
 

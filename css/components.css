@@ -797,7 +797,10 @@
     display: flex;
     align-items: center;
     gap: 12px;
-    max-width: min(520px, 90vw);
+    /* Sized to its text up to the screen width: with left: 50% alone it
+       would only get half the screen and wrap early on phones. */
+    width: max-content;
+    max-width: min(520px, calc(100vw - 24px));
     background-color: var(--detail-bg);
     border: 2px solid var(--detail-border);
     box-shadow: 4px 4px 8px rgba(0, 0, 0, 0.35);
@@ -814,6 +817,11 @@
 .toast-message {
     overflow: hidden;
     text-overflow: ellipsis;
+}
+
+#app-toast .toast-message {
+    flex: 1 1 auto;
+    min-width: 0;
 }
 
 #app-toast button {
@@ -1304,5 +1312,45 @@ a.detail-action-button:hover {
         padding: 6px 12px;
         font-size: 12px;
         min-width: 80px;
+    }
+}
+
+/* Press-and-hold opens the app's own menu, so the browser's callout and
+   image drag stay out of the way. */
+.block,
+.pane-card,
+.pane-body,
+#flow-canvas {
+    -webkit-touch-callout: none;
+}
+
+.block img,
+.pane-card img {
+    -webkit-touch-callout: none;
+    -webkit-user-drag: none;
+}
+
+.detail-action-button.detail-action-danger {
+    color: var(--vis-private-color);
+}
+
+#layout-mode-menu .layout-mode-separator {
+    height: 1px;
+    background: var(--internal-border);
+}
+
+#layout-mode-menu [hidden] {
+    display: none;
+}
+
+/* Finger-sized rows in the right-click / long-press menu. */
+@media (pointer: coarse) {
+    .pane-menu {
+        min-width: 220px;
+    }
+
+    .pane-menu button {
+        padding: 11px 14px;
+        font-size: 15px;
     }
 }

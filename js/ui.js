@@ -380,6 +380,14 @@ function updateChannelInputDisplay() {
     return;
   }
 
+  if (fileModeEmptyPane()) {
+    input.value = "";
+    title.textContent = "open a channel";
+    meta.textContent = "empty pane";
+    group.classList.remove("channel-status-public", "channel-status-private", "channel-status-closed");
+    return;
+  }
+
   const slug = STATE.channelSlugs[0] || CONFIG.defaultChannel;
   const info = STATE.currentChannelInfo;
   input.value = slug;
@@ -387,9 +395,11 @@ function updateChannelInputDisplay() {
 
   let metaParts = [];
   if (slug.startsWith("@")) {
-    metaParts = [`${STATE.allFetchedBlocks.length} channels`, slug];
+    const channelCount = STATE.layoutMode === "file" ? info?.counts?.contents : STATE.allFetchedBlocks.length;
+    metaParts = [Number.isFinite(channelCount) ? `${channelCount} channels` : null, slug];
   } else if (slug.startsWith("!")) {
-    metaParts = [`${STATE.allFetchedBlocks.length} items`, "personal feed"];
+    const itemCount = STATE.layoutMode === "file" ? info?.counts?.contents : STATE.allFetchedBlocks.length;
+    metaParts = [Number.isFinite(itemCount) ? `${itemCount} items` : null, "personal feed"];
   } else if (info) {
     if (info.counts?.contents != null) {
       metaParts.push(`${info.counts.contents} blocks`);
@@ -422,9 +432,14 @@ function activateChannelInput() {
   const group = document.getElementById("channel-input-group");
   const input = document.getElementById("channel-slug-input");
   group.classList.add("is-active");
-  input.value = STATE.channelSlugs[0] || "";
+  input.value = fileModeEmptyPane() ? "" : STATE.channelSlugs[0] || "";
   input.focus();
   input.select();
+}
+
+// File mode with an empty pane focused: the address bar has nothing to show.
+function fileModeEmptyPane() {
+  return STATE.layoutMode === "file" && typeof PANES !== "undefined" && PANES.active && !focusedPane()?.slug;
 }
 
 function deactivateChannelInput() {
@@ -817,6 +832,8 @@ function setupConnectSection(item, requestToken, options = {}) {
     slot.appendChild(button);
     metaContainer.appendChild(slot);
   }
+  // Edit, move, remove and copy link for the block these details came from.
+  if (typeof appendDetailActions === "function") appendDetailActions(button.parentElement, item);
 }
 
 // --- Searchable list --------------------------------------------------------
@@ -955,25 +972,23 @@ async function connectItemToChannel(item, connectableType, channel, row) {
   const originalInfo = info.textContent;
   info.textContent = "connecting...";
 
+  // Same undo history as every other change (toast, ⌘Z / ⌘⇧Z).
+  const entry = beginHistoryEntry(`connected "${getFileTitle(item)}" to "${channel.title || "channel"}"`);
   try {
     const connection = await arenaAPI.createConnection(item.id, channel.id, connectableType);
     closeDetailView();
-    showToast({
-      message: `Connected to "${channel.title || "channel"}"`,
-      actionLabel: "undo",
-      seconds: 3,
-      onAction: async () => {
-        try {
-          if (connection.id != null) {
-            await arenaAPI.deleteConnection(connection.id);
-            showToast({ message: "Connection removed", seconds: 2 });
-          }
-        } catch (error) {
-          showToast({ message: `Undo failed: ${error.message}`, seconds: 5 });
-        }
-      },
-    });
+    const facts = [{
+      blockId: item.id,
+      type: connectableType,
+      channelId: channel.id,
+      slug: channel.slug,
+      connectionId: connection.id ?? null,
+      position: null,
+    }];
+    markSlugDirty(channel.slug);
+    entry.commit({ ...additionSteps(facts), message: `Connected to "${channel.title || "channel"}"` });
   } catch (error) {
+    entry.abort();
     row.disabled = false;
     info.textContent = originalInfo;
     if (String(error.message).includes("403")) {
@@ -1247,10 +1262,24 @@ function showHelpView() {
       </ul>
       <h2>Layout modes</h2>
       <ul>
-        <li>Click the current mode to choose directly between <b>mix</b>, <b>tile</b>, <b>flow</b>, and <b>file</b></li>
-        <li><b>mix</b> scatters blocks, <b>tile</b> arranges them in a grid</li>
+        <li>Click the current mode to choose between <b>canvas</b>, <b>flow</b>, and <b>file</b></li>
+        <li><b>canvas</b> lets you drag, stack and rotate blocks; right click empty space (or use the mode menu) to <b>tidy up</b> into a grid or <b>shuffle</b> them; each channel remembers its layout</li>
         <li><b>flow</b> is an endless canvas: drag or scroll to pan, pinch or ctrl/cmd + scroll to zoom</li>
-        <li><b>file</b> is a sortable and filterable file-manager view with grid and detailed list layouts</li>
+        <li><b>file</b> is a file manager for your channels that can tile several side by side (see below)</li>
+        <li>Right click a block in any mode to open, edit, connect, move or remove it, or empty space to add and upload</li>
+        <li>On touch screens, press and hold instead of right clicking; the same actions are also in a block's details and in the ·· menu</li>
+      </ul>
+      <h2>File mode</h2>
+      <ul>
+        <li>Each pane shows a channel, an <b>@user</b> or your feed (<b>!feed</b>) in grid or list view, in channel order or by date added; more loads as you scroll</li>
+        <li>Split a pane right or down from its header, drag a header onto another pane to dock or swap it, and drag the gaps to resize</li>
+        <li>Click a pane title to open another channel or <b>@user</b> in it; double click a channel to step into it</li>
+        <li>Drag blocks to another pane or onto a channel card to <b>connect</b> them, hold <b>⌥/Alt</b> to <b>move</b> them instead, or drag within a pane to reorder (in position order)</li>
+        <li>Drop files, links or text from your computer onto a pane to add them, or paste with ⌘/Ctrl + V</li>
+        <li>Right click for edit, remove and more; the ··· menu creates, edits and deletes channels</li>
+        <li>Keys: ⌘/Ctrl + A select all, Delete removes from the channel, E edits, Enter opens, ⌥ + arrows switch panes, ⌥ + \\ / ⌥ + - split, ⌥ + W closes</li>
+        <li>Changes need a login with a <b>write</b> scope token. Removing blocks and moving them out of a channel ask first</li>
+        <li>Every change can be undone from the notice that follows, or with <b>⌘/Ctrl + Z</b>; redo with <b>⌘/Ctrl + Shift + Z</b> (or Ctrl + Y). The last 20 changes are kept until you reload</li>
       </ul>
       <h2>Surfing</h2>
       <ul>
@@ -1480,15 +1509,54 @@ function setLayoutButtonText(text) {
   updateLayoutModeMenu(text);
 }
 
-const LAYOUT_MODES = ["mix", "tile", "flow", "file"];
+const LAYOUT_MODES = ["canvas", "flow", "file"];
+const LEGACY_LAYOUT_MODES = { og: "file", panes: "file", mix: "canvas", tile: "canvas" };
 
+// Old names: "og" and "panes" became File mode; "mix" and "tile" became the
+// canvas (tile lives on as each channel's "tidy" arrangement).
 function getSavedLayoutMode() {
   const stored = localStorage.getItem("layoutMode");
-  const saved = stored === "og" ? "file" : stored;
-  if (stored === "og") {
-    localStorage.setItem("layoutMode", "file");
+  const saved = LEGACY_LAYOUT_MODES[stored] || stored;
+  if (saved !== stored) {
+    if (stored === "tile") localStorage.setItem("canvasArrangementDefault", "tidy");
+    localStorage.setItem("layoutMode", saved);
   }
-  return LAYOUT_MODES.includes(saved) ? saved : "mix";
+  return LAYOUT_MODES.includes(saved) ? saved : "canvas";
+}
+
+// --- Canvas arrangement -------------------------------------------------------
+// The canvas is one mode; "tidy up" (grid) and "shuffle" (scatter) are actions.
+// Each channel remembers whether it is tidied, so blocks that stream in later
+// keep joining the grid; dragging a block hands the layout back to you.
+
+function canvasArrangementKey(slug = STATE.channelSlugs[0]) {
+  return `canvasArrangement:${slug}`;
+}
+
+function isCanvasTidy() {
+  const saved = localStorage.getItem(canvasArrangementKey());
+  return (saved || localStorage.getItem("canvasArrangementDefault")) === "tidy";
+}
+
+function setCanvasArrangement(arrangement) {
+  localStorage.setItem(canvasArrangementKey(), arrangement);
+}
+
+function tidyUpCanvas() {
+  if (STATE.layoutMode !== "canvas") return;
+  setCanvasArrangement("tidy");
+  tileBlocks();
+}
+
+function shuffleCanvas() {
+  if (STATE.layoutMode !== "canvas") return;
+  setCanvasArrangement("free");
+  shuffleBlocks();
+}
+
+// A dragged or rotated block means the layout is the user's again.
+function releaseCanvasTidy() {
+  if (STATE.layoutMode === "canvas" && isCanvasTidy()) setCanvasArrangement("free");
 }
 
 function initLayoutModeMenu() {
@@ -1511,6 +1579,27 @@ function initLayoutModeMenu() {
       if (mode !== STATE.layoutMode) {
         setLayoutMode(mode);
       }
+      closeLayoutModeMenu();
+    });
+    menu.appendChild(button);
+  });
+
+  // Canvas actions, shown while the canvas is the mode (also on right-click).
+  const separator = document.createElement("div");
+  separator.className = "layout-mode-separator";
+  separator.dataset.canvasAction = "true";
+  menu.appendChild(separator);
+  [["tidy up", tidyUpCanvas], ["shuffle", shuffleCanvas]].forEach(([label, action]) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.dataset.canvasAction = "true";
+    button.setAttribute("role", "menuitem");
+    const text = document.createElement("span");
+    text.className = "layout-mode-label";
+    text.textContent = label;
+    button.appendChild(text);
+    button.addEventListener("click", () => {
+      action();
       closeLayoutModeMenu();
     });
     menu.appendChild(button);
@@ -1560,6 +1649,9 @@ function updateLayoutModeMenu(currentMode) {
     button.disabled = isCurrent;
     button.setAttribute("aria-current", isCurrent ? "true" : "false");
   });
+  document.querySelectorAll("#layout-mode-menu [data-canvas-action]").forEach((element) => {
+    element.hidden = currentMode !== "canvas";
+  });
 }
 
 function setLayoutMode(mode, options = {}) {
@@ -1574,28 +1666,47 @@ function setLayoutMode(mode, options = {}) {
   }
 
   const previousMode = STATE.layoutMode;
-  const needsDomRestore = previousMode === "flow" || previousMode === "file";
+
+  // File mode's panes load their own channels, so the canvas modes reload the
+  // focused pane's channel when leaving it (the persisted mode is applied after).
+  if (previousMode === "file") {
+    const slug = panesCurrentSlug() || STATE.channelSlugs[0] || CONFIG.defaultChannel;
+    exitPanesMode();
+    STATE.layoutMode = "canvas";
+    setLayoutButtonText(mode);
+    updateChannel(slug, false).then(async () => {
+      // updateChannel() skips the router, which is what normally fetches the
+      // channel info (a cached load doesn't); fill it so the top bar and the
+      // right-click menu know which channel is open.
+      if (!STATE.currentChannelInfo && !slug.startsWith("@") && !slug.startsWith("!")) {
+        const info = await fetchChannelInfo(slug);
+        if (info && STATE.channelSlugs[0] === slug) STATE.currentChannelInfo = info;
+      }
+      if (typeof updateChannelInputDisplay === "function") updateChannelInputDisplay();
+    });
+    return;
+  }
+
+  const needsDomRestore = previousMode === "flow";
   if (previousMode === "flow") {
     exitFlowMode(false);
-  } else if (previousMode === "file") {
-    exitFileMode(false);
   }
 
   STATE.layoutMode = mode;
   setLayoutButtonText(mode);
 
   if (mode === "file") {
-    enterFileMode();
+    enterPanesMode(STATE.channelSlugs[0] || null);
   } else if (mode === "flow") {
     enterFlowMode();
   } else {
+    // Back to the canvas: blocks return to their saved spots, or to the
+    // grid if this channel is tidied.
     if (needsDomRestore) {
       renderInitialBlocksForCurrentChannel();
     }
-    if (mode === "tile") {
+    if (isCanvasTidy()) {
       tileBlocks();
-    } else {
-      shuffleBlocks();
     }
   }
 }
@@ -1607,20 +1718,18 @@ function applySavedLayoutMode() {
   setLayoutButtonText(mode);
 
   if (mode === STATE.layoutMode) {
+    if (mode === "canvas" && isCanvasTidy()) tileBlocks();
     return;
   }
 
   if (mode === "file") {
-    STATE.layoutMode = "file";
-    enterFileMode();
+    enterPanesMode(STATE.channelSlugs[0] || null);
   } else if (mode === "flow") {
     STATE.layoutMode = "flow";
     enterFlowMode();
-  } else if (mode === "tile") {
-    STATE.layoutMode = "tile";
-    tileBlocks();
   } else {
-    STATE.layoutMode = "mix";
+    STATE.layoutMode = "canvas";
+    if (isCanvasTidy()) tileBlocks();
   }
 }
 
@@ -3327,12 +3436,12 @@ function renderInitialBlocksForCurrentChannel() {
 // mode is re-applied by applySavedLayoutMode() once the new channel renders,
 // so skip re-rendering the old channel's blocks here.
 function resetTileButton() {
-  if (STATE.layoutMode === "flow") {
+  if (STATE.layoutMode === "file") {
+    exitPanesMode();
+  } else if (STATE.layoutMode === "flow") {
     exitFlowMode(false);
-  } else if (STATE.layoutMode === "file") {
-    exitFileMode(false);
   }
-  STATE.layoutMode = "mix";
+  STATE.layoutMode = "canvas";
   setLayoutButtonText(getSavedLayoutMode());
 }
 

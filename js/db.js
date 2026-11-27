@@ -196,6 +196,17 @@ class ArenaDB {
     });
   }
 
+  // Drop one channel's cached contents (after it was edited elsewhere).
+  async deleteChannel(slug) {
+    await this.ready;
+    return new Promise((resolve, reject) => {
+      const tx = this.db.transaction('channels', 'readwrite');
+      tx.objectStore('channels').delete(slug);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  }
+
   async clearChannels() {
     await this.ready;
     return new Promise((resolve, reject) => {

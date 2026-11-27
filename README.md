@@ -14,10 +14,13 @@ The app uses public browser-side requests against the Are.na API v3 by default. 
 - The channel bar shows the channel title, block count, owner, and open / closed / private status until activated for slug entry
 - Open a block's original source directly from its detail view
 - Block connections and comments: see every channel a block appears in and surf onward opened channels stack like windows so you never lose your place
-- Connect blocks to your own channels (write-scope token) with undo
+- Connect blocks to your own channels (write-scope token)
+- Undo / redo for every change (connect, move, remove, reorder, edit, add, upload) from the notice or with ⌘/Ctrl + Z and ⌘/Ctrl + Shift + Z; removing and moving blocks out of a channel ask first
 - Browse any user's channels as a canvas (`@username`), your feed, and random surf
 - Flow mode: endless canvas with pinch / ctrl+scroll zoom
-- File mode: an Are.na-inspired file-manager view with persisted grid/list layouts, preview sizing, sorting, and multi-type filtering
+- File mode: a file manager for Are.na that tiles like a window manager. Each pane is a channel, user or your feed in grid or list view, loaded as you scroll, in channel order or by date added. Split, resize, dock and swap panes; drag blocks between panes to connect (⌥ to move), drag within a pane to reorder, drop or paste local files, links and text to upload, edit blocks, and create, edit or delete channels. Writes are optimistic and run through a rate-limit-aware queue (write-scope token required)
+- Canvas mode: drag, stack and rotate blocks; tidy them into a grid or shuffle them from the right-click or mode menu, and each channel remembers its layout
+- Right-click menus in every mode (press and hold on touch screens): open, edit, connect or move to another channel, remove, add or upload. The same block actions appear as buttons in a block's details
 - Recently surfed history in the app menu (top-left logo)
 - Responsive design for different screen sizes
 
@@ -59,7 +62,9 @@ are.na-blocks-canvas/
 ├── css/
 │   ├── main.css        # Main styles
 │   ├── theme.css       # Theme variables
-│   └── components.css  # Component-specific styles
+│   ├── components.css  # Component-specific styles
+│   ├── file.css        # File mode cards, list table, toolbar and menus
+│   └── panes.css       # File mode panes, drag and drop, load states
 ├── images/             # Favicon and app icons
 │   ├── favicon.svg
 │   ├── favicon.ico
@@ -71,7 +76,11 @@ are.na-blocks-canvas/
 │   ├── config.js       # Configuration
 │   ├── db.js           # Local storage handling
 │   ├── router.js       # Routing logic
-│   └── ui.js           # UI components
+│   ├── ui.js           # UI components
+│   ├── file.js         # File mode cards, rows, toolbar buttons, dropdown
+│   ├── panes.js        # File mode: tiling panes, drag and drop, uploads, edits
+│   ├── context-menu.js # Right-click / long-press menu, block actions in details
+│   └── history.js      # Undo / redo history and confirmations
 └── index.html          # Main HTML file
 ```
 

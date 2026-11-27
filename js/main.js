@@ -243,6 +243,14 @@ function fetchBlocksForSlug(slug) {
 }
 
 async function updateChannel(newSlug, forceRefresh = false) {
+  // File mode loads channels per pane; navigation opens the slug in the
+  // focused pane instead of reloading the canvas.
+  if (getSavedLayoutMode() === "file") {
+    closeAllDetailViews();
+    openSlugInPanes(newSlug, forceRefresh);
+    return;
+  }
+
   closeAllDetailViews();
   resetTileButton();
   outputLog(`[Channel] Switching to: ${newSlug}`);
@@ -385,7 +393,8 @@ function startMemoryMonitoring() {
 }
 
 function cleanupOffscreenBlocks() {
-  if (!isMobileDevice()) {
+  // File mode previews live in scrolling lists, not on the canvas.
+  if (!isMobileDevice() || STATE.layoutMode === "file") {
     return;
   }
 
@@ -642,7 +651,7 @@ function loadMoreBlocks() {
   STATE.currentlyDisplayedBlocks += blocksToRender.length;
 
   // Keep the grid coherent while batches stream in.
-  if (STATE.layoutMode === "tile" && blocksToRender.length > 0) {
+  if (STATE.layoutMode === "canvas" && blocksToRender.length > 0 && isCanvasTidy()) {
     tileBlocks();
   }
 
@@ -843,8 +852,9 @@ async function showDetailView(event) {
 
   const blockElement = event.currentTarget;
   const blockId = blockElement.dataset.blockId;
+  if (typeof recordDetailSource === "function") recordDetailSource(blockElement, blockId);
 
-  if (!blockElement.closest?.("#file-browser")) {
+  if (!blockElement.closest?.("#file-browser, #pane-workspace")) {
     STATE.lastViewedBlockElement = blockElement;
     blockElement.style.display = "none";
   }

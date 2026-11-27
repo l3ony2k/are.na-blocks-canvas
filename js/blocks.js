@@ -162,6 +162,11 @@ function commitRaiseBlock(element) {
 
 function handleTouchEnd(event) {
   const now = Date.now();
+  // The finger lift that ends a long-press isn't a tap.
+  if (typeof consumeLongPressRelease === 'function' && consumeLongPressRelease()) {
+    STATE.lastTouchEnd = 0;
+    return;
+  }
   if (now - STATE.lastTouchEnd < CONFIG.doubleClickDelay) {
     commitRaiseBlock(event.currentTarget);
     showDetailView(event);
@@ -268,6 +273,7 @@ function endDomDrag() {
     const y = getTranslateYValue(element);
     const blockId = element.dataset.blockId;
     STATE.cachedBlockPositions[blockId] = { x, y, rotation: DOM_DRAG.rotation };
+    if (typeof releaseCanvasTidy === 'function') releaseCanvasTidy();
 
     const index = STATE.cachedBlockOrder.indexOf(blockId);
     if (index > -1) {
@@ -293,6 +299,10 @@ function makeDraggable(element) {
   }
 
   element.addEventListener('mousedown', event => {
+    // Right-click opens the context menu; it must not pick the block up.
+    if (event.button !== 0) {
+      return;
+    }
     beginDomDrag(element, event.pageX, event.pageY);
   });
 
@@ -630,6 +640,7 @@ function renderTextBlock(element, block) {
 function updateBlockPosition(block, x, y, rotation) {
   const blockId = block.dataset.blockId;
   STATE.cachedBlockPositions[blockId] = { x, y, rotation };
+  if (typeof releaseCanvasTidy === 'function') releaseCanvasTidy();
   schedulePositionCacheSave(1000);
 }
 

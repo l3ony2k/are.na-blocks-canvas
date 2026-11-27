@@ -75,6 +75,10 @@ class Router {
             document.getElementById('loading-container').style.display = 'none';
             document.getElementById('log-output').style.display = 'none';
           }, 500);
+        } else if (STATE.layoutMode === 'file') {
+          // The pane shows its own load error.
+          document.getElementById('loading-container').style.display = 'none';
+          document.getElementById('log-output').style.display = 'none';
         }
       }
     } catch (error) {

@@ -60,7 +60,7 @@ const STATE = {
   cachedBlockOrder: [],
   visibleBlockIds: new Set(),
   lastTouchEnd: 0,
-  layoutMode: 'mix',
+  layoutMode: 'canvas',
   flow: null,
   file: null,
   flowImageMeasurements: {},
