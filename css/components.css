@@ -581,10 +581,6 @@
     font-size: 1rem;
 }
 
-/*.detail-view-content div {
-  padding: 0 1em;
-}*/
-
 .detail-view-meta {
     background-color: var(--detail-meta-bg);
     border-top: 1px solid var(--internal-border);
@@ -612,15 +608,6 @@
 
 .meta-item.meta-wide {
     grid-column: 1 / -1;
-}
-
-.meta-item a {
-    color: var(--link-color);
-    text-decoration: none;
-}
-
-.meta-item a:hover {
-    text-decoration: underline;
 }
 
 /* Connections section inside detail-view meta */
@@ -725,11 +712,6 @@
 .connection-new-pane:hover {
     opacity: 1 !important;
     background-color: var(--button-hover);
-}
-
-.connection-new-pane:focus-visible {
-    outline: 2px solid var(--focus-color);
-    outline-offset: -2px;
 }
 
 @media (hover: none) {
@@ -940,11 +922,6 @@
     font-weight: bold;
 }
 
-.detail-actions-slot a.detail-action-primary,
-.detail-actions-slot a.detail-action-primary:visited {
-    color: var(--detail-bg);
-}
-
 .detail-action-primary:hover {
     opacity: 0.82;
 }
@@ -961,11 +938,6 @@ a.detail-action-button:hover {
 
 .detail-action-secondary:hover {
     background-color: var(--button-hover);
-}
-
-.detail-action-button:focus-visible {
-    outline: 2px solid var(--focus-color);
-    outline-offset: -2px;
 }
 
 .detail-actions-slot {
@@ -1037,17 +1009,6 @@ a.detail-action-button:hover {
     padding: 8px 10px;
     font-size: 12px;
     opacity: 0.6;
-}
-
-/* Exempt the searchable list from the generic content-div padding so its
-   rows stay flush against the list border. */
-.detail-view-content .searchable-list,
-.detail-view-content .searchable-list-rows {
-    padding: 0;
-}
-
-.detail-view-content .searchable-list-hint {
-    padding: 8px 10px;
 }
 
 /* Login dialog */
@@ -1285,10 +1246,6 @@ a.detail-action-button:hover {
         font-size: 11px;
     }
 
-    #channel-detail-container {
-        font-size: 0.9rem;
-    }
-
     .modal-content {
         width: 95%;
         padding: 15px;
@@ -1335,16 +1292,4 @@ a.detail-action-button:hover {
 
 #layout-mode-menu [hidden] {
     display: none;
-}
-
-/* Finger-sized rows in the right-click / long-press menu. */
-@media (pointer: coarse) {
-    .pane-menu {
-        min-width: 220px;
-    }
-
-    .pane-menu button {
-        padding: 11px 14px;
-        font-size: 15px;
-    }
 }

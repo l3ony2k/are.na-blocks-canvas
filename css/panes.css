@@ -114,15 +114,6 @@ body.pane-resizing .pane-body { pointer-events: none; }
   touch-action: none;
 }
 
-#pane-workspace.single-pane .pane-header,
-#pane-workspace.single-pane .pane-header .pane-title {
-  cursor: default;
-}
-
-#pane-workspace.single-pane .pane-header .pane-title {
-  cursor: text;
-}
-
 body.pane-moving,
 body.pane-moving * {
   cursor: move !important;
@@ -277,25 +268,7 @@ body.pane-moving * {
   position: relative;
 }
 
-/* Grid: File mode cards. Previews are pictures here, not links.
-   Border hierarchy: the pane frame (2px) is the heaviest line, so items
-   inside it use the thin internal border and no shadow. */
-.pane .file-card {
-  position: relative;
-  border-width: 1px;
-  border-color: var(--internal-border);
-  box-shadow: none;
-  transition: opacity 160ms ease;
-}
-
-.pane .file-card.selected {
-  outline-offset: -1px;
-}
-
-/* Channel cards keep their visibility colour, at the thin weight. */
-.pane .file-channel-card.channel-vis-public { border-color: var(--vis-public-color); }
-.pane .file-channel-card.channel-vis-private { border-color: var(--vis-private-color); }
-
+/* Grid: File mode cards. Previews are pictures here, not links. */
 .pane .file-grid-preview {
   pointer-events: none;
 }
@@ -318,24 +291,9 @@ body.pane-dragging * {
   cursor: grabbing !important;
 }
 
-/* List: File mode's table in its framed box; the pane body scrolls it, so the
-   box grows with the table and the sticky header follows the pane. */
+/* List: File mode's table in its framed box (.file-list-scroller). */
 .pane-items-list {
   padding: 12px;
-}
-
-.pane .pane-list-box {
-  border-width: 1px;
-  border-color: var(--internal-border);
-  box-shadow: none;
-  width: 100%;
-  min-width: 360px;
-  height: auto;
-  overflow: visible;
-}
-
-.pane .file-table {
-  min-width: 0;
 }
 
 /* Narrow panes drop the least useful columns so the title keeps its room
@@ -565,18 +523,9 @@ body.pane-dragging * {
   padding: 0 8px;
 }
 
+/* .file-table th button wins on everything else. */
 .pane-body .file-table th button {
-  height: 31px;
   display: block;
-  padding: 0 8px;
-  background: transparent;
-  border: 0;
-  font-size: inherit;
-}
-
-.pane-body .file-table th button:hover,
-.pane-body .file-table th button.active {
-  background: var(--button-hover);
 }
 
 .pane-picker {
@@ -908,11 +857,6 @@ body.pane-dragging * {
   background: var(--button-hover);
 }
 
-.pane-dialog-field .pane-dialog-dropdown:focus-visible {
-  outline: 2px solid var(--focus-color);
-  outline-offset: -2px;
-}
-
 .pane-dialog-field .pane-dialog-dropdown .file-dropdown-label {
   min-width: 0;
   white-space: nowrap;
@@ -1050,11 +994,6 @@ body.pane-dragging * {
     display: none;
   }
 
-  .pane .file-grid {
-    gap: 7px;
-    padding: 7px;
-  }
-
   .pane-items-list {
     padding: 7px;
   }
@@ -1097,5 +1036,18 @@ body.pane-dragging * {
   .pane-progress-fill,
   .pane-sync {
     transition: none;
+  }
+}
+
+/* Finger-sized rows in the right-click / long-press menu (after the base
+   .pane-menu rules, or they never apply). */
+@media (pointer: coarse) {
+  .pane-menu {
+    min-width: 220px;
+  }
+
+  .pane-menu button {
+    padding: 11px 14px;
+    font-size: 15px;
   }
 }

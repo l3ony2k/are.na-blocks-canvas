@@ -60,10 +60,6 @@ a {
     text-decoration: none;
 }
 
-a:visited {
-    color: var(--link-color);
-}
-
 a:hover {
     text-decoration: underline;
 }
@@ -86,15 +82,12 @@ blockquote {
     word-wrap: break-word;
     hyphens: auto;
     -webkit-hyphens: auto;
-    -moz-hyphens: auto;
-    -ms-hyphens: auto;
     max-height: 300px;
     overflow: hidden;
     text-overflow: ellipsis;
     contain: layout paint style;
     z-index: 1;
     top: 30px;
-    /* this need to be 30px, this one is necessary */
 }
 
 /* Flow mode draws blocks on a canvas; GIFs play in a layer of <img>s on top. */
@@ -178,17 +171,12 @@ body.flow-dragging #flow-gif-layer {
     fill: var(--channel-ink);
 }
 
+/* Wrapping, hyphens and centring come from .block / .channel-block. */
 .block.channel-block h2 {
     color: var(--channel-ink);
-    text-align: center;
     margin: 0;
     font-size: 1.5em;
     line-height: 1.2;
-    word-wrap: break-word;
-    hyphens: auto;
-    -webkit-hyphens: auto;
-    -moz-hyphens: auto;
-    -ms-hyphens: auto;
 }
 
 /* User-view channel blocks: colored by visibility instead of the generic
@@ -218,7 +206,6 @@ body.flow-dragging #flow-gif-layer {
     width: 200px;
     height: 200px;
     background-color: var(--block-bg);
-    /* border: 1px dashed var(--block-border); */
     display: flex;
     justify-content: center;
     align-items: center;
@@ -253,7 +240,6 @@ body.flow-dragging #flow-gif-layer {
 #channel-detail-container {
     display: flex;
     flex-direction: column;
-    /*padding: 20px;*/
 }
 
 #channel-detail-container div,
@@ -265,14 +251,12 @@ body.flow-dragging #flow-gif-layer {
 #channel-basic-info {
     display: flex;
     gap: 20px;
-    padding: 0 !important;
 }
 
 #channel-text-info {
     flex: 1;
     display: flex;
     flex-direction: column;
-    /*gap: 15px;*/
     min-width: 200px;
 }
 
@@ -302,9 +286,7 @@ body.flow-dragging #flow-gif-layer {
 #channel-description {
     margin-bottom: 15px;
     line-height: 1.4;
-    font-size: 1rem;
     color: var(--text-color);
-    padding: 0 !important;
 }
 
 #channel-description p {
