@@ -111,6 +111,8 @@ test('PUI-2: Escape with a dialog dropdown open closes only the dropdown', async
   await page.getByRole('menuitem', { name: 'new channel…' }).click();
   const dialog = page.locator('.pane-dialog');
   await expect(dialog).toBeVisible();
+  // The dialog focuses its first field a tick after it opens.
+  await expect(dialog.locator('input[name="title"]')).toBeFocused();
   await page.keyboard.type('Kept title');
   await dialog.locator('.pane-dialog-dropdown').first().click();
   await expect(page.locator('.file-dropdown-menu')).toBeVisible();
