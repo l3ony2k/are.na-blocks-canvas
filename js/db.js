@@ -169,9 +169,12 @@ class ArenaDB {
     });
   }
 
+  // One entry per slug: drop the slug's older visits, so the store (and the
+  // newest-first walk in getHistory) stays as small as the set of channels.
   addToHistory(slug, title, channel = null) {
     return this.run('history', 'readwrite', (tx) => {
-      tx.objectStore('history').add({
+      const store = tx.objectStore('history');
+      const entry = {
         slug,
         title,
         visibility: channel?.visibility || null,
@@ -179,7 +182,19 @@ class ArenaDB {
         owner: channel?.owner || null,
         updatedAt: channel?.updatedAt || null,
         timestamp: Date.now()
-      });
+      };
+      // Add only once the old entries are gone: the cursor would otherwise
+      // walk on into the new one and delete it too.
+      const older = store.index('slug').openKeyCursor(IDBKeyRange.only(slug));
+      older.onsuccess = () => {
+        const cursor = older.result;
+        if (cursor) {
+          store.delete(cursor.primaryKey);
+          cursor.continue();
+        } else {
+          store.add(entry);
+        }
+      };
     });
   }
 
@@ -232,13 +247,15 @@ class ArenaDB {
 
     return this.run(stores, 'readwrite', (tx) => {
       stores.forEach((name) => {
-        // Only walk the expired entries.
+        // Only walk the expired entries, by key: a value cursor would read
+        // (and deserialize) every expired channel record just to drop it.
+        const store = tx.objectStore(name);
         const expired = IDBKeyRange.upperBound(now - maxAges[name], true);
-        const request = tx.objectStore(name).index('timestamp').openCursor(expired);
+        const request = store.index('timestamp').openKeyCursor(expired);
         request.onsuccess = (event) => {
           const cursor = event.target.result;
           if (cursor) {
-            cursor.delete();
+            store.delete(cursor.primaryKey);
             cursor.continue();
           }
         };

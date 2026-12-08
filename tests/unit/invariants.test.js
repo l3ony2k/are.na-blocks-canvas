@@ -153,3 +153,23 @@ test('a reload of a pane store never holds an item twice', async () => {
   const keys = store.items.map((item) => item.key);
   assert.equal(new Set(keys).size, keys.length);
 });
+
+// Surf history keeps one entry per slug, so it can't grow with every visit,
+// and getHistory still answers "most recent visits first".
+test('history holds one entry per slug, newest visit first', async () => {
+  await fc.assert(fc.asyncProperty(fc.array(fc.constantFrom('a', 'b', 'c', 'd', 'e'), { minLength: 1, maxLength: 30 }), async (visits) => {
+    const app = loadApp();
+    const db = app.get('arenaDB');
+    await db.ready;
+    await db.clearChannels();
+    await db.run('history', 'readwrite', (tx) => { tx.objectStore('history').clear(); });
+    let now = 1e12;
+    app.window.Date.now = () => (now += 1);
+    for (const slug of visits) await db.addToHistory(slug, slug);
+    const count = await db.run('history', 'readonly', (tx) => { const r = tx.objectStore('history').count(); return () => r.result; });
+    const expected = [...new Set(visits.slice().reverse())];
+    assert.equal(count, expected.length);
+    assert.deepEqual(plain(await db.getHistory(50)).map((e) => e.slug), expected);
+    app.close();
+  }), { numRuns: 40 });
+});

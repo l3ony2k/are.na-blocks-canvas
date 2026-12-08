@@ -7,3 +7,10 @@
   Content-Security-Policy: script-src 'self' https://stats.130170.xyz; object-src 'none'; base-uri 'self'; form-action 'self'
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
+
+# Scripts and styles: reuse for 5 minutes, then serve the cached copy while
+# fetching the new one (no build step, so file names can't carry a version).
+/js/*
+  Cache-Control: public, max-age=300, stale-while-revalidate=86400
+/css/*
+  Cache-Control: public, max-age=300, stale-while-revalidate=86400
