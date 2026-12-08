@@ -173,3 +173,22 @@ test('history holds one entry per slug, newest visit first', async () => {
     app.close();
   }), { numRuns: 40 });
 });
+
+// The sanitized-HTML cache is invisible: same output as a fresh sanitize,
+// and editing what was rendered never leaks into the next render.
+test('setApiHtml renders exactly what sanitizeApiHtml gives, cache or not', () => {
+  const app = loadApp();
+  const setApiHtml = app.get('setApiHtml');
+  const sanitizeApiHtml = app.get('sanitizeApiHtml');
+  const doc = app.document;
+  const fragment = fc.constantFrom('<p>hi</p>', '<a href="javascript:x">a</a>', '<img src=x onerror=1>', '<b class="block">b</b>', 'plain', '<script>1</script>', '<ul><li>x</li></ul>');
+  fc.assert(fc.property(fc.array(fragment, { maxLength: 5 }).map((parts) => parts.join('')), (html) => {
+    for (let round = 0; round < 2; round += 1) {
+      const el = doc.createElement('div');
+      setApiHtml(el, html);
+      assert.equal(el.innerHTML, sanitizeApiHtml(html).innerHTML);
+      el.querySelectorAll('*').forEach((node) => node.setAttribute('data-mutated', '1'));
+      el.append('mutated');
+    }
+  }), { numRuns: 300 });
+});

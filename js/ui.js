@@ -37,8 +37,19 @@ function sanitizeApiHtml(html) {
   return doc.body;
 }
 
+// Re-renders (File pages, leaving flow, detail views) show the same HTML
+// again: keep the sanitized result and clone it, which skips the parse.
+const SANITIZED_HTML = new Map();
+
 function setApiHtml(element, html) {
-  element.replaceChildren(...sanitizeApiHtml(html).childNodes);
+  const key = String(html || "");
+  let clean = SANITIZED_HTML.get(key);
+  if (!clean) {
+    clean = document.importNode(sanitizeApiHtml(key), true);
+    if (SANITIZED_HTML.size >= 2000) SANITIZED_HTML.delete(SANITIZED_HTML.keys().next().value);
+    SANITIZED_HTML.set(key, clean);
+  }
+  element.replaceChildren(...clean.cloneNode(true).childNodes);
 }
 
 // decodeURIComponent that leaves a malformed escape as it is.
