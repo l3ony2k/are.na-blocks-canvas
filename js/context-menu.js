@@ -29,9 +29,7 @@ function detailTargetFor(block) {
 
 function findViewBlock(event) {
   if (STATE.layoutMode === "flow" && event.target.id === "flow-canvas") {
-    const block = typeof getFlowCanvasBlockAt === "function"
-      ? getFlowCanvasBlockAt(event.clientX, event.clientY)
-      : null;
+    const block = getFlowCanvasBlockAt(event.clientX, event.clientY);
     return block ? { block, element: detailTargetFor(block) } : null;
   }
   const element = event.target.closest("[data-block-id]");
@@ -137,7 +135,7 @@ function dropBlockFromView(block) {
   forgetInOrder(id);
   const channel = viewChannel();
   if (Number.isFinite(channel?.counts?.contents)) channel.counts.contents -= 1;
-  if (typeof updateChannelInputDisplay === "function") updateChannelInputDisplay();
+  updateChannelInputDisplay();
   if (STATE.layoutMode === "flow") {
     rebuildFlowView();
   } else {
@@ -271,8 +269,8 @@ document.addEventListener("pointerdown", (event) => {
     longPress.released = false;
     longPress.swallowClick = true;
     // A drag or pan that started with this press must not carry on.
-    if (typeof endDomDrag === "function") endDomDrag();
-    if (typeof cancelDrag === "function" && STATE.layoutMode === "file") cancelDrag();
+    endDomDrag();
+    if (STATE.layoutMode === "file") cancelDrag();
     navigator.vibrate?.(8);
     longPress.target.dispatchEvent(new MouseEvent("contextmenu", {
       bubbles: true,

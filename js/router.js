@@ -41,7 +41,7 @@ class Router {
     }
 
     const refreshInputDisplay = () => {
-      if (typeof updateChannelInputDisplay === 'function') updateChannelInputDisplay();
+      updateChannelInputDisplay();
     };
     // History is a nicety: a failing IndexedDB write mustn't fail a load.
     const remember = (title, info) => arenaDB.addToHistory(slug, title, info)
@@ -74,9 +74,7 @@ class Router {
           refreshInputDisplay();
           await remember(channelInfo.title, channelInfo);
           STATE.recentChannels = null;
-          if (typeof loadRecentChannels === 'function') {
-            loadRecentChannels(true).catch(() => {});
-          }
+          loadRecentChannels(true).catch(() => {});
         }
         // No info: the canvas shows its own error toast and a pane its own
         // error state.

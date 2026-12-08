@@ -465,17 +465,11 @@ function showBlockLimitWarning() {
 }
 
 function loadMoreBlocks() {
-  if (STATE.isLoading) {
-    return;
-  }
-
   // Flow and File render from allFetchedBlocks; DOM batch loading must not run underneath them.
   if (STATE.layoutMode === "flow" || STATE.layoutMode === "file") {
     stopBlockLoading();
     return;
   }
-
-  STATE.isLoading = true;
 
   const currentBlockCount = STATE.currentlyDisplayedBlocks;
   const maxAllowedBlocks = CONFIG.userOverrideBlockLimit
@@ -488,7 +482,6 @@ function loadMoreBlocks() {
     );
     showBlockLimitWarning();
     stopBlockLoading();
-    STATE.isLoading = false;
     return;
   }
 
@@ -497,7 +490,6 @@ function loadMoreBlocks() {
       `[loadMoreBlocks] Block limit reached (${maxAllowedBlocks}), stopping auto-load`,
     );
     stopBlockLoading();
-    STATE.isLoading = false;
     return;
   }
 
@@ -507,7 +499,6 @@ function loadMoreBlocks() {
 
   if (blocksToRender.length === 0) {
     outputLog("[loadMoreBlocks] No more blocks to load.");
-    STATE.isLoading = false;
     stopBlockLoading();
     return;
   }
@@ -522,7 +513,6 @@ function loadMoreBlocks() {
     stopBlockLoading();
   }
 
-  STATE.isLoading = false;
 }
 
 function getBlockDisplayTitle(block) {
@@ -690,18 +680,12 @@ async function showDetailView(event) {
 
   const blockElement = event.currentTarget;
   const blockId = blockElement.dataset.blockId;
-  if (typeof recordDetailSource === "function") recordDetailSource(blockElement, blockId);
+  recordDetailSource(blockElement, blockId);
 
   if (!blockElement.closest?.("#file-browser, #pane-workspace")) {
     STATE.lastViewedBlockElement = blockElement;
     blockElement.style.display = "none";
   }
-
-  document.querySelectorAll("#detail-view-content img").forEach((img) => {
-    if (img.observer) {
-      img.observer.disconnect();
-    }
-  });
 
   const block = STATE.blockById.get(blockId);
   if (!block) {

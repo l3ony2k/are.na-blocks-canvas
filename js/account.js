@@ -49,7 +49,7 @@ function clearAuth() {
   }
   hideChannelDropdown();
   // Undo steps would replay this account's changes with the next login.
-  if (typeof clearHistory === "function") clearHistory();
+  clearHistory();
   // Cached channel contents may include private data fetched with the
   // token, so drop them on logout.
   arenaDB.clearChannels().catch((error) => {

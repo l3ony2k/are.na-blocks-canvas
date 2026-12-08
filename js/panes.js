@@ -150,7 +150,7 @@ function paneErrorMessage(error, verb) {
 
 // account.js may not have loaded (or failed to): count that as logged out.
 function signedIn() {
-  return typeof isLoggedIn === "function" && isLoggedIn();
+  return isLoggedIn();
 }
 
 // "@user" pages and the "!feed" are read-only lists, everything else is a channel.
@@ -188,7 +188,7 @@ function requireWriteAccess() {
     message: "Log in with a write-scope token to change channels",
     actionLabel: "log in",
     seconds: 6,
-    onAction: () => typeof openLoginDialog === "function" && openLoginDialog(),
+    onAction: () => openLoginDialog(),
   });
   return false;
 }
@@ -669,10 +669,6 @@ function renderStorePanes(store, options = {}) {
   });
 }
 
-function renderChannelPanes(channelId) {
-  storesForChannel(channelId).forEach((store) => renderStorePanes(store));
-}
-
 // One address bar: the top bar always edits the focused pane, so a pane's
 // header is a title bar (name, move, window buttons), not a second address
 // field. With a single pane the header is hidden and its controls move into
@@ -715,7 +711,7 @@ function buildPaneWindowGroup(pane) {
 // its channel dropdown); what's entered there opens in this pane.
 function editPaneAddress(pane) {
   setFocusedPane(pane.id);
-  if (typeof activateChannelInput === "function") activateChannelInput();
+  activateChannelInput();
 }
 
 function renderPaneHeader(pane) {
@@ -926,7 +922,7 @@ function attachChannelSuggest(input, { openOnFocus = false, onPick }) {
     window.addEventListener("scroll", place, true);
     paneSuggest = { input, close };
     render();
-    const loads = [typeof loadRecentChannels === "function" ? loadRecentChannels() : null];
+    const loads = [loadRecentChannels()];
     if (signedIn()) loads.push(loadMyChannels(), loadFollowingChannels());
     Promise.allSettled(loads).then(() => {
       settled = true;
@@ -1100,7 +1096,7 @@ function buildPaneErrorState(pane, store) {
   const info = describeLoadError(store);
   const actions = [];
   if (info.retry) actions.push(["try again", () => loadStorePage(store, { reset: true })]);
-  if (info.login && typeof openLoginDialog === "function") actions.push(["log in", () => openLoginDialog()]);
+  if (info.login) actions.push(["log in", () => openLoginDialog()]);
   if (info.other) actions.push(["open another", () => editPaneAddress(pane)]);
   return paneStateBox({ title: info.title, hint: info.hint, actions, tone: "is-error" });
 }
@@ -1428,7 +1424,7 @@ function buildPanePicker(pane) {
   // may have started it) is awaited too, not skipped.
   const loads = [];
   if (signedIn()) loads.push(loadMyChannels());
-  if (typeof loadRecentChannels === "function") loads.push(loadRecentChannels());
+  loads.push(loadRecentChannels());
   Promise.allSettled(loads).then(() => {
     if (lists.isConnected) renderPickerLists(pane, lists, true);
   });
@@ -1487,7 +1483,7 @@ function syncHeaderWithFocusedPane() {
     // An empty pane: the address bar is blank for it, and entering the
     // channel that was open before must still navigate.
     router.currentSlug = null;
-    if (typeof updateChannelInputDisplay === "function") updateChannelInputDisplay();
+    updateChannelInputDisplay();
     return;
   }
   STATE.channelSlugs = [pane.slug];
@@ -1499,7 +1495,7 @@ function syncHeaderWithFocusedPane() {
   document.title = `${store?.info?.title || pane.slug} | are.na blocks canvas`;
   const input = document.getElementById("channel-slug-input");
   if (input) input.value = pane.slug;
-  if (typeof updateChannelInputDisplay === "function") updateChannelInputDisplay();
+  updateChannelInputDisplay();
 }
 
 // ---------------------------------------------------------------------------
@@ -1669,10 +1665,10 @@ function revealChannel(slug) {
   if (open && PANES.active) {
     setFocusedPane(open.id);
     flashPane(open.id);
-    if (typeof closeAllDetailViews === "function") closeAllDetailViews();
+    closeAllDetailViews();
     return;
   }
-  if (typeof closeAllDetailViews === "function") closeAllDetailViews();
+  closeAllDetailViews();
   openInNewPane(slug);
 }
 
@@ -3351,7 +3347,7 @@ async function editItemFlow(item) {
 // A saved block: update every pane and, in the canvas views, its element.
 function applyBlockEverywhere(key, updated) {
   applyItemUpdate(key, updated);
-  if (STATE.layoutMode !== "file" && typeof rerenderViewBlock === "function") {
+  if (STATE.layoutMode !== "file") {
     const block = STATE.blockById.get(canvasKey(updated));
     if (block && itemKey(block) === key) rerenderViewBlock(block);
   }
@@ -3499,7 +3495,7 @@ function applyChannelUpdate(channelId, updated) {
   STATE.myChannels = null;
   if (String(STATE.currentChannelInfo?.id) === String(channelId)) {
     STATE.currentChannelInfo = { ...STATE.currentChannelInfo, ...updated };
-    if (typeof updateChannelInputDisplay === "function") updateChannelInputDisplay();
+    updateChannelInputDisplay();
   }
   // Outside panes mode the top bar belongs to the other views.
   if (PANES.active) syncHeaderWithFocusedPane();

@@ -12,7 +12,6 @@ const CONFIG = {
   flowMeasurementMaxAge: 30 * 24 * 60 * 60 * 1000, // Natural image dimensions are stable; prune after a month
   maxBlocks: isMobileDevice() ? 150 : 1000, // Maximum blocks to render at once on mobile
   userOverrideBlockLimit: false,     // Whether the user has chosen to override the block limit
-  additionalLoadStep: 50,            // Number of additional blocks to load when the user overrides the limit
   maxBlocksAfterOverride: isMobileDevice() ? 1000 : 5000, // Maximum blocks after user override
   flowGapRem: 1,
   flowBlockWidth: 200,
@@ -52,14 +51,12 @@ const STATE = {
   blockById: new Map(),
   currentChannelInfo: null,
   currentlyDisplayedBlocks: 0,
-  isLoading: false,
   loadFrameId: null,
   cachedBlockPositions: {},
   cachedBlockOrder: [],
   lastTouchEnd: 0,
   layoutMode: 'canvas',
   flow: null,
-  file: null,
   flowImageMeasurements: {},
   currentUser: null,
   myChannels: null,

@@ -156,7 +156,7 @@ function commitRaiseBlock(element) {
 function handleTouchEnd(event) {
   const now = Date.now();
   // The finger lift that ends a long-press isn't a tap.
-  if (typeof consumeLongPressRelease === 'function' && consumeLongPressRelease()) {
+  if (consumeLongPressRelease()) {
     STATE.lastTouchEnd = 0;
     return;
   }
@@ -266,7 +266,7 @@ function endDomDrag() {
     const y = getTranslateYValue(element);
     const blockId = element.dataset.blockId;
     STATE.cachedBlockPositions[blockId] = { x, y, rotation: DOM_DRAG.rotation };
-    if (typeof releaseCanvasTidy === 'function') releaseCanvasTidy();
+    releaseCanvasTidy();
 
     raiseInOrder(blockId);
     schedulePositionCacheSave();
@@ -555,7 +555,7 @@ function renderTextBlock(element, block) {
 function updateBlockPosition(block, x, y, rotation) {
   const blockId = block.dataset.blockId;
   STATE.cachedBlockPositions[blockId] = { x, y, rotation };
-  if (typeof releaseCanvasTidy === 'function') releaseCanvasTidy();
+  releaseCanvasTidy();
   schedulePositionCacheSave(1000);
 }
 

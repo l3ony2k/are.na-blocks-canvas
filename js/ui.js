@@ -113,8 +113,6 @@ const DETAIL_PANEL_IDS = [
   "detail-view-close",
   "detail-view-content-wrapper",
   "detail-view-content",
-  "detail-view-link",
-  "detail-view-info",
   "detail-view-meta",
 ];
 
@@ -144,8 +142,6 @@ function createDetailPanelElement() {
     <div id="detail-view-content-wrapper" class="detail-view-content-wrapper">
       <div id="detail-view-content" class="detail-view-content"></div>
     </div>
-    <div id="detail-view-link" class="detail-view-link"></div>
-    <div id="detail-view-info" class="detail-view-info"></div>
     <div id="detail-view-meta" class="detail-view-meta"></div>
   `;
 
@@ -159,6 +155,9 @@ function createDetailPanelElement() {
 function wireDetailPanel(panel) {
   panel.querySelector(".detail-view-close-wrapper").addEventListener("click", closeDetailView);
 }
+
+// The first panel, where index.html's markup would put it.
+document.getElementById("block-limit-warning").before(createDetailPanelElement());
 
 function pushDetailView() {
   const current = document.getElementById("detail-view");
@@ -355,7 +354,7 @@ function navigateToUser(userSlug, event = null) {
 
 // File mode is open, so channels can open beside the current one.
 function canOpenPanes() {
-  return typeof PANES !== "undefined" && PANES.active && typeof openInNewPane === "function";
+  return PANES.active;
 }
 
 // The event asks for a new pane (⌘/Ctrl, middle click) and File mode can.
@@ -376,9 +375,7 @@ function makeNewPaneButton(slug, announce = null) {
     button.className = "detail-action-button detail-action-secondary detail-action-new-pane";
     button.title = "Open beside the current pane (⌘/Ctrl-click or middle-click anywhere does the same)";
   }
-  if (typeof paneIcon === "function") {
-    button.appendChild(paneIcon("split-right"));
-  }
+  button.appendChild(paneIcon("split-right"));
   if (!announce) {
     button.appendChild(document.createTextNode("Open in New Pane"));
   }
@@ -414,19 +411,18 @@ function previewChannel(slug, options = {}) {
   const isCurrentChannel = STATE.channelSlugs[0] === normalizedSlug;
   if (!isCurrentChannel) {
     detailOptions.primaryActionLabel = "→ Go to Channel";
-    detailOptions.primaryActionKind = "primary";
     detailOptions.primaryAction = (event) => navigateToChannel(normalizedSlug, false, event);
   }
   if (canOpenPanes()) {
     // Also for the channel already open: a second view of it (another sort).
-    detailOptions.extraActions = [...(detailOptions.extraActions || []), () => makeNewPaneButton(normalizedSlug)];
+    detailOptions.extraActions = [() => makeNewPaneButton(normalizedSlug)];
   }
 
   return showChannelDetailBySlug(normalizedSlug, detailOptions);
 }
 
 function resetDetailPanels() {
-  ["content", "link", "info", "meta"].forEach((part) => {
+  ["content", "meta"].forEach((part) => {
     document.getElementById(`detail-view-${part}`).innerHTML = "";
   });
 }
@@ -556,7 +552,7 @@ function activateChannelInput() {
 
 // File mode with an empty pane focused: the address bar has nothing to show.
 function fileModeEmptyPane() {
-  return STATE.layoutMode === "file" && typeof PANES !== "undefined" && PANES.active && !focusedPane()?.slug;
+  return STATE.layoutMode === "file" && PANES.active && !focusedPane()?.slug;
 }
 
 function deactivateChannelInput() {
@@ -892,12 +888,8 @@ function setupConnectSection(item, requestToken, options = {}) {
   button.className = "detail-action-button detail-action-secondary detail-connect-button";
   button.textContent = "+ Connect...";
   button.addEventListener("click", () => {
-    if (typeof isLoggedIn !== "function" || !isLoggedIn()) {
-      if (typeof openLoginDialog === "function") {
-        openLoginDialog();
-      } else {
-        showToast({ message: "Log in to connect this to one of your channels", seconds: 4 });
-      }
+    if (!isLoggedIn()) {
+      openLoginDialog();
       return;
     }
     showConnectPickerPanel(item);
@@ -916,7 +908,7 @@ function setupConnectSection(item, requestToken, options = {}) {
   }
   actionRow.appendChild(button);
   // Edit, move, remove and copy link for the block these details came from.
-  if (typeof appendDetailActions === "function") appendDetailActions(actionRow, item);
+  appendDetailActions(actionRow, item);
 }
 
 // --- Searchable list --------------------------------------------------------
@@ -1074,7 +1066,7 @@ async function connectItemToChannel(item, connectableType, channel, row) {
     entry.commit({
       ...additionSteps(facts),
       message: `Connected to "${channel.title || "channel"}"`,
-      actions: typeof revealActions === "function" ? revealActions(channel) : [],
+      actions: revealActions(channel),
     });
   } catch (error) {
     entry.abort();
@@ -1182,8 +1174,7 @@ function renderChannelDetailContent(channelData, followerCount, options = {}) {
 
   if (options.primaryActionLabel && typeof options.primaryAction === "function") {
     const actionButton = document.createElement("button");
-    actionButton.id = "channel-goto-button";
-    actionButton.className = `detail-action-button detail-action-${options.primaryActionKind || "primary"}`;
+    actionButton.className = "detail-action-button detail-action-primary";
     actionButton.textContent = options.primaryActionLabel;
     actionButton.addEventListener("click", options.primaryAction);
     actionRow.appendChild(actionButton);
@@ -1511,7 +1502,7 @@ function initHeaderBar() {
     if (event.key === "Enter") {
       event.preventDefault();
       // An arrow-key-highlighted dropdown row wins over the typed text.
-      const activeChannel = typeof getActiveDropdownChannel === "function" ? getActiveDropdownChannel() : null;
+      const activeChannel = getActiveDropdownChannel();
       if (activeChannel) {
         hideChannelDropdown();
         slugInput.blur();
@@ -1561,9 +1552,7 @@ function handleGoButtonClick(event = null) {
     showToast({ message: "Paste a channel or profile link, or type a channel slug", seconds: 4 });
     return;
   }
-  if (typeof hideChannelDropdown === "function") {
-    hideChannelDropdown();
-  }
+  hideChannelDropdown();
   input.blur();
   // ⌘/Ctrl+Enter or ⌘/Ctrl-click GO opens beside the focused pane.
   if (opensInNewPane(event)) {
@@ -1742,7 +1731,7 @@ function setLayoutMode(mode) {
         const info = await fetchChannelInfo(slug);
         if (info && STATE.channelSlugs[0] === slug) STATE.currentChannelInfo = info;
       }
-      if (typeof updateChannelInputDisplay === "function") updateChannelInputDisplay();
+      updateChannelInputDisplay();
     });
     return;
   }
@@ -1827,8 +1816,6 @@ document.addEventListener("DOMContentLoaded", () => {
     },
     { passive: false },
   );
-
-  wireDetailPanel(document.getElementById("detail-view"));
 });
 
 // Canvas arrangements: tidy up (grid) and shuffle (scatter). Both place every
