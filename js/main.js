@@ -334,7 +334,12 @@ async function loadCachedChannel(slug) {
       : [];
     await setFetchedBlocks(cachedData.data);
 
-    if (isMobileDevice()) {
+    if (getSavedLayoutMode() !== "canvas") {
+      // Flow draws from the data; no canvas blocks to build first.
+      outputLog(`[Cache] Loaded ${cachedData.data.length} blocks`);
+      applySavedLayoutMode();
+      return true;
+    } else if (isMobileDevice()) {
       const initialBlocks = Math.min(
         CONFIG.blocksPerLoad,
         STATE.cachedBlockOrder.length,

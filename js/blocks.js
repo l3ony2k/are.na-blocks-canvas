@@ -5,7 +5,7 @@
 const IMAGE_LOAD_QUEUE = {
   pending: [],
   active: 0,
-  maxConcurrent: 10,
+  maxConcurrent: 24,
   dirty: false,
   scheduled: false
 };
@@ -473,9 +473,9 @@ function appendPreviewImage(element, block) {
   }
 
   function loadHigherQualityImage() {
-    const targetVersion = isMobileDevice()
-      ? versions.display || versions.large
-      : versions.large || versions.original || versions.display;
+    // Blocks are at most 200px wide: `display` is sharp at 2x. Only the
+    // detail view loads the large and original files.
+    const targetVersion = versions.display || versions.large;
 
     if (!targetVersion?.url || targetVersion.url === img.src) {
       return;

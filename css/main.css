@@ -88,7 +88,6 @@ blockquote {
     -webkit-hyphens: auto;
     -moz-hyphens: auto;
     -ms-hyphens: auto;
-    will-change: transform;
     max-height: 300px;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -242,9 +241,12 @@ body.flow-dragging #flow-gif-layer {
     user-select: none;
 }
 
+/* Only the block being dragged gets its own compositor layer (one per
+   block costs ~1 MB of GPU memory each). */
 .dragging {
     cursor: move !important;
     opacity: 0.8;
+    will-change: transform;
 }
 
 /* Channel Detail View Styles */
