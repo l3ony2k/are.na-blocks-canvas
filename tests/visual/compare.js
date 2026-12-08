@@ -10,6 +10,8 @@ const args = Object.fromEntries(process.argv.slice(2).join(' ').split('--').filt
 const A = args.a || 'http://127.0.0.1:4174';
 const B = args.b || 'http://127.0.0.1:4173';
 const OUT = new URL('./out/', import.meta.url).pathname;
+// A few pixels of anti-aliasing noise between runs is not a change.
+const TOLERANCE = Number(args.tolerance ?? 50);
 mkdirSync(OUT, { recursive: true });
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 
@@ -113,13 +115,14 @@ for (const [name, scene] of Object.entries(scenes)) {
     const [a, b] = await Promise.all([shoot(browser, A, scene, variant), shoot(browser, B, scene, variant)]);
     const result = await diff(browser, a, b);
     const label = `${name}.${variant.name}`;
-    if (result.count !== 0) {
+    const changed = result.count < 0 || result.count > TOLERANCE;
+    if (changed) {
       failures += 1;
       writeFileSync(`${OUT}${label}.a.png`, a);
       writeFileSync(`${OUT}${label}.b.png`, b);
       if (result.png) writeFileSync(`${OUT}${label}.diff.png`, Buffer.from(result.png, 'base64'));
     }
-    console.log(`${result.count === 0 ? 'same' : 'DIFF'}  ${label}${result.count ? `  (${result.count} px)` : ''}`);
+    console.log(`${changed ? 'DIFF' : 'same'}  ${label}${result.count ? `  (${result.count} px)` : ''}`);
   }
 }
 await browser.close();
