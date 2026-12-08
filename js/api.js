@@ -228,9 +228,7 @@ const arenaAPI = (() => {
   }
 
   function normalizeRichContent(value) {
-    if (!value || typeof value !== 'object') {
-      return null;
-    }
+    if (!value || typeof value !== 'object') return null;
 
     return {
       markdown: value.markdown || '',
@@ -240,9 +238,7 @@ const arenaAPI = (() => {
   }
 
   function normalizeEntity(value) {
-    if (!value || typeof value !== 'object') {
-      return null;
-    }
+    if (!value || typeof value !== 'object') return null;
 
     return {
       id: value.id ?? null,
@@ -255,9 +251,7 @@ const arenaAPI = (() => {
   }
 
   function normalizeSource(value) {
-    if (!value || typeof value !== 'object' || !value.url) {
-      return null;
-    }
+    if (!value || typeof value !== 'object' || !value.url) return null;
 
     return {
       url: value.url,
@@ -267,9 +261,7 @@ const arenaAPI = (() => {
   }
 
   function normalizeImageVersion(value) {
-    if (!value || typeof value !== 'object') {
-      return null;
-    }
+    if (!value || typeof value !== 'object') return null;
 
     const url = value.src || value.url || null;
     if (!url) {
@@ -285,9 +277,7 @@ const arenaAPI = (() => {
   }
 
   function normalizeImageSet(value) {
-    if (!value || typeof value !== 'object') {
-      return null;
-    }
+    if (!value || typeof value !== 'object') return null;
 
     const original = value.src ? {
       url: value.src,
@@ -320,9 +310,7 @@ const arenaAPI = (() => {
   }
 
   function normalizeConnection(value) {
-    if (!value || typeof value !== 'object') {
-      return null;
-    }
+    if (!value || typeof value !== 'object') return null;
 
     return {
       id: value.id ?? null,
@@ -335,9 +323,7 @@ const arenaAPI = (() => {
   }
 
   function normalizeCounts(value) {
-    if (!value || typeof value !== 'object') {
-      return null;
-    }
+    if (!value || typeof value !== 'object') return null;
 
     return {
       blocks: value.blocks ?? null,
@@ -349,24 +335,8 @@ const arenaAPI = (() => {
     };
   }
 
-  function normalizeKind(type) {
-    switch (type) {
-      case 'Channel':
-        return 'channel';
-      case 'Text':
-        return 'text';
-      case 'Image':
-        return 'image';
-      case 'Link':
-        return 'link';
-      case 'Attachment':
-        return 'attachment';
-      case 'Embed':
-        return 'embed';
-      default:
-        return 'unknown';
-    }
-  }
+  const KINDS = { Channel: 'channel', Text: 'text', Image: 'image', Link: 'link', Attachment: 'attachment', Embed: 'embed' };
+  const normalizeKind = (type) => KINDS[type] || 'unknown';
 
   function normalizeArenaItem(value) {
     value = value && typeof value === 'object' ? value : {};
@@ -423,10 +393,10 @@ const arenaAPI = (() => {
   }
 
   // One page of a list endpoint, normalized.
-  async function getPagedList(path, page, per, params = {}) {
+  async function getPagedList(path, page, per, params = {}, normalize = normalizeArenaItem) {
     const response = await getJson(path, { page, per, ...params });
     return {
-      data: Array.isArray(response.data) ? response.data.map(normalizeArenaItem) : [],
+      data: Array.isArray(response.data) ? response.data.map(normalize) : [],
       meta: response.meta || {
         current_page: page,
         per_page: per,
@@ -587,19 +557,16 @@ const arenaAPI = (() => {
   const getBlockConnectionsPage = (blockId, page, per) => getConnectionsPage('blocks', blockId, page, per);
   const getChannelConnectionsPage = (id, page, per) => getConnectionsPage('channels', id, page, per);
 
-  async function getBlockCommentsPage(blockId, page = 1, per = 24) {
-    const response = await getJson(`/blocks/${encodeURIComponent(blockId)}/comments`, { page, per });
-    return {
-      data: (Array.isArray(response.data) ? response.data : []).map(comment => ({
-        id: comment.id,
-        bodyHtml: comment.body?.html || null,
-        bodyPlain: comment.body?.plain || '',
-        createdAt: comment.created_at || null,
-        user: normalizeEntity(comment.user)
-      })),
-      meta: response.meta || { total_count: 0, has_more_pages: false, current_page: page }
-    };
+  function getBlockCommentsPage(blockId, page = 1, per = 24) {
+    return getPagedList(`/blocks/${encodeURIComponent(blockId)}/comments`, page, per, {}, (comment) => ({
+      id: comment.id,
+      bodyHtml: comment.body?.html || null,
+      bodyPlain: comment.body?.plain || '',
+      createdAt: comment.created_at || null,
+      user: normalizeEntity(comment.user)
+    }));
   }
+
 
   // A channel to connect into; `position` (1-indexed, higher = nearer the
   // top) inserts at an exact spot.

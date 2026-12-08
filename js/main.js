@@ -400,66 +400,33 @@ async function loadChannelFromApi(slug, cacheable) {
   }
 }
 
-function initBlockLimitWarningListeners() {
+// The dialog's markup lives in index.html.
+function initBlockLimitWarning() {
   const warningDialog = document.getElementById("block-limit-warning");
-  const loadMoreButton = document.getElementById("load-more-blocks-btn");
-  const cancelButton = document.getElementById("cancel-load-more-btn");
-
-  if (!warningDialog || !loadMoreButton || !cancelButton) {
-    return;
-  }
-
-  warningDialog.addEventListener("click", (event) => {
-    event.stopPropagation();
-  });
-
-  const modalContent = warningDialog.querySelector(".modal-content");
-  if (modalContent) {
-    modalContent.addEventListener("click", (event) => {
-      event.stopPropagation();
-    });
-  }
-
+  const hide = () => { warningDialog.style.display = "none"; };
+  // Clicks inside stay inside; a press on the backdrop does nothing.
+  warningDialog.addEventListener("click", (event) => event.stopPropagation());
   warningDialog.addEventListener("mousedown", (event) => {
     if (event.target === warningDialog) {
       event.preventDefault();
       event.stopPropagation();
     }
   });
-
-  loadMoreButton.onclick = () => {
+  document.getElementById("load-more-blocks-btn").onclick = () => {
     CONFIG.userOverrideBlockLimit = true;
-    warningDialog.style.display = "none";
-
+    hide();
     startBlockLoading();
   };
-
-  const flowModeButton = document.getElementById("use-flow-mode-btn");
-  if (flowModeButton) {
-    flowModeButton.onclick = () => {
-      warningDialog.style.display = "none";
-      setLayoutMode("flow");
-    };
-  }
-
-  cancelButton.onclick = () => {
-    warningDialog.style.display = "none";
-    CONFIG.userOverrideBlockLimit = false;
+  document.getElementById("use-flow-mode-btn").onclick = () => {
+    hide();
+    setLayoutMode("flow");
   };
+  document.getElementById("cancel-load-more-btn").onclick = hide;
 }
 
 function showBlockLimitWarning() {
-  // The dialog's markup lives in index.html.
+  document.getElementById("block-limit-count").textContent = CONFIG.maxBlocks;
   const warningDialog = document.getElementById("block-limit-warning");
-  if (!warningDialog) {
-    return;
-  }
-
-  const blockLimitCount = document.getElementById("block-limit-count");
-  if (blockLimitCount) {
-    blockLimitCount.textContent = CONFIG.maxBlocks;
-  }
-
   warningDialog.classList.add("show");
   warningDialog.style.display = "flex";
 }
@@ -516,19 +483,7 @@ function loadMoreBlocks() {
 }
 
 function getBlockDisplayTitle(block) {
-  if (block.title) {
-    return block.title;
-  }
-
-  if (block.kind === "link") {
-    return "Link";
-  }
-
-  if (block.kind === "channel") {
-    return "Channel";
-  }
-
-  return "Block Details";
+  return block.title || { link: "Link", channel: "Channel" }[block.kind] || "Block Details";
 }
 
 function appendDetailImage(container, block) {
@@ -710,15 +665,6 @@ async function showDetailView(event) {
   }
 
   renderNonChannelDetail(block);
-}
-
-function initBlockLimitWarning() {
-  const warningDialog = document.getElementById("block-limit-warning");
-  if (!warningDialog) {
-    return;
-  }
-
-  initBlockLimitWarningListeners();
 }
 
 async function main() {

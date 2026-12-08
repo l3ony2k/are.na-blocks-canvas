@@ -299,25 +299,11 @@ function refreshFactChannels(facts) {
 // Entry steps for "these connections were removed" (remove, and the source
 // half of a move) and "these were added" (connect, add, upload).
 function removalSteps(facts) {
-  return {
-    undo: () => connectFacts(facts),
-    redo: async () => {
-      hideFactsLocally(facts);
-      await disconnectFacts(facts);
-    },
-    refresh: () => refreshFactChannels(facts),
-  };
+  return moveSteps(facts, []);
 }
 
 function additionSteps(facts) {
-  return {
-    undo: async () => {
-      hideFactsLocally(facts);
-      await disconnectFacts(facts);
-    },
-    redo: () => connectFacts(facts),
-    refresh: () => refreshFactChannels(facts),
-  };
+  return moveSteps([], facts);
 }
 
 // A move: undo puts the source back before taking the copy away, so a

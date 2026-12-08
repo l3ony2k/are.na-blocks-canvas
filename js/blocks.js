@@ -353,29 +353,7 @@ function bindBlockElement(element, block) {
   element.dataset.blockId = canvasKey(block);
   element.dataset.blockKind = block.kind;
 
-  switch (block.kind) {
-    case 'channel':
-      renderChannelBlock(element, block);
-      break;
-    case 'image':
-      renderImageBlock(element, block);
-      break;
-    case 'text':
-      renderTextBlock(element, block);
-      break;
-    case 'link':
-      renderLinkBlock(element, block);
-      break;
-    case 'attachment':
-      renderAttachmentBlock(element, block);
-      break;
-    case 'embed':
-      renderEmbedBlock(element, block);
-      break;
-    default:
-      renderFallbackBlock(element, block);
-      break;
-  }
+  (BLOCK_RENDERERS[block.kind] || renderFallbackBlock)(element, block);
 }
 
 function renderChannelBlock(element, block) {
@@ -518,22 +496,8 @@ function appendBlockLabel(element, text) {
 }
 
 // Link, attachment and embed blocks show their preview image, or a label.
-function renderLinkBlock(element, block) {
-  if (!appendPreviewImage(element, block)) {
-    appendBlockLabel(element, block.title || block.source?.title || 'Link').style.color = 'var(--link-color)';
-  }
-}
-
-function renderAttachmentBlock(element, block) {
-  if (!appendPreviewImage(element, block)) {
-    appendBlockLabel(element, block.title || block.attachment?.filename || 'Attachment');
-  }
-}
-
-function renderEmbedBlock(element, block) {
-  if (!appendPreviewImage(element, block)) {
-    appendBlockLabel(element, block.title || block.embed?.title || 'Embed');
-  }
+function renderPreviewOrLabel(element, label) {
+  return appendPreviewImage(element, label.block) ? null : appendBlockLabel(element, label.text);
 }
 
 function renderFallbackBlock(element, block) {
@@ -551,6 +515,18 @@ function renderTextBlock(element, block) {
     appendBlockLabel(element, block.title);
   }
 }
+
+const BLOCK_RENDERERS = {
+  channel: renderChannelBlock,
+  image: renderImageBlock,
+  text: renderTextBlock,
+  link: (element, block) => {
+    const label = renderPreviewOrLabel(element, { block, text: block.title || block.source?.title || 'Link' });
+    if (label) label.style.color = 'var(--link-color)';
+  },
+  attachment: (element, block) => renderPreviewOrLabel(element, { block, text: block.title || block.attachment?.filename || 'Attachment' }),
+  embed: (element, block) => renderPreviewOrLabel(element, { block, text: block.title || block.embed?.title || 'Embed' }),
+};
 
 function updateBlockPosition(block, x, y, rotation) {
   const blockId = block.dataset.blockId;

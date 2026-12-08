@@ -101,7 +101,7 @@ test('SEC-1: outputLog appends titles as text, never as markup', () => {
 test('SEC-2: block titles render as text on the canvas, in detail and in flow text', () => {
   const app = loadApp();
   const renderTextBlock = app.get('renderTextBlock');
-  const renderLinkBlock = app.get('renderLinkBlock');
+  const renderLinkBlock = app.get('BLOCK_RENDERERS.link');
   const apiHtmlToText = app.get('apiHtmlToText');
   const doc = app.document;
   fc.assert(fc.property(hostileText.filter((t) => t.length > 0), fc.constantFrom('text', 'link'), (title, kind) => {
