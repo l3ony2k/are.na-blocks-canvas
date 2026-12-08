@@ -61,6 +61,33 @@ function placeBlock(block) {
   STATE.visibleBlockIds.add(String(block.id));
 }
 
+// Canvas blocks stream in a frame at a time, as many per frame as fit in a
+// few milliseconds: a big channel appears within a few frames and the page
+// stays responsive while it does. STATE.loadFrameId holds the frame.
+const BLOCK_FRAME_BUDGET_MS = 8;
+
+function startBlockLoading() {
+  if (STATE.loadFrameId !== null) return;
+  const frame = () => {
+    const start = performance.now();
+    const shown = STATE.currentlyDisplayedBlocks;
+    while (STATE.loadFrameId !== null && performance.now() - start < BLOCK_FRAME_BUDGET_MS) {
+      loadMoreBlocks();
+    }
+    // Keep the grid coherent while blocks stream in (once per frame).
+    if (STATE.currentlyDisplayedBlocks > shown && STATE.layoutMode === "canvas" && isCanvasTidy()) {
+      tileBlocks();
+    }
+    if (STATE.loadFrameId !== null) STATE.loadFrameId = requestAnimationFrame(frame);
+  };
+  STATE.loadFrameId = requestAnimationFrame(frame);
+}
+
+function stopBlockLoading() {
+  if (STATE.loadFrameId !== null) cancelAnimationFrame(STATE.loadFrameId);
+  STATE.loadFrameId = null;
+}
+
 function renderBlockBatch(blockIds) {
   blockIds.forEach((blockId) => {
     try {
@@ -101,10 +128,26 @@ function setLoadingProgress(loaded, total) {
   }
 }
 
-async function fetchChannelBlocks(slug) {
+// `onPrefix(blocks)` sees the channel's blocks so far, in order, each time
+// more of them have arrived (pages can land out of order).
+async function fetchChannelBlocks(slug, onPrefix = null) {
   outputLog(
     `[fetchChannelBlocks] Start fetching blocks for channel "${slug}"...`,
   );
+
+  // Asked for together: the contents don't need the channel's info first.
+  const contents = arenaAPI.getAllChannelContents(slug, {
+    per: 100,
+    sort: "position_asc",
+    onPageLoaded: (info) => {
+      outputLog(
+        `[fetchChannelBlocks] Page ${info.page} data received, ${info.pageCount} blocks.`,
+      );
+      setLoadingProgress(info.loaded, info.total);
+      if (info.prefix && onPrefix) onPrefix(info.prefix);
+    },
+  });
+  contents.catch(() => {});
 
   const channelInfo = await fetchChannelInfo(slug);
   if (!channelInfo) {
@@ -118,16 +161,7 @@ async function fetchChannelBlocks(slug) {
     `[fetchChannelBlocks] Channel "${slug}" has ${totalBlocks} blocks in total.`,
   );
 
-  const result = await arenaAPI.getAllChannelContents(slug, {
-    per: 100,
-    sort: "position_asc",
-    onPageLoaded: (info) => {
-      outputLog(
-        `[fetchChannelBlocks] Page ${info.page} data received, ${info.pageCount} blocks.`,
-      );
-      setLoadingProgress(info.loaded, info.total);
-    },
-  });
+  const result = await contents;
 
   result.pageErrors.forEach((error, index) => {
     outputLog(
@@ -214,22 +248,26 @@ async function fetchFeedBlocks() {
 }
 
 // Special hash views: @username browses a user, !feed shows the login feed.
-function fetchBlocksForSlug(slug) {
+function fetchBlocksForSlug(slug, onPrefix) {
   if (slug.startsWith("@")) {
     return fetchUserChannelBlocks(slug.slice(1));
   }
   if (slug === "!feed") {
     return fetchFeedBlocks();
   }
-  return fetchChannelBlocks(slug);
+  return fetchChannelBlocks(slug, onPrefix);
 }
 
 // Make `blocks` the canvas's data set (positions/order already chosen).
-async function setFetchedBlocks(blocks) {
+function useBlocks(blocks) {
   STATE.allFetchedBlocks = blocks;
   STATE.blockById = new Map(blocks.map((block) => [String(block.id), block]));
-  await hydrateFlowImageMeasurements(blocks);
   ensureBlockLayout(blocks);
+}
+
+async function setFetchedBlocks(blocks) {
+  useBlocks(blocks);
+  await hydrateFlowImageMeasurements(blocks);
 }
 
 async function updateChannel(newSlug, forceRefresh = false) {
@@ -250,10 +288,10 @@ async function updateChannel(newSlug, forceRefresh = false) {
   }
 
   clearRenderedBlocks();
-  clearInterval(STATE.loadIntervalId);
-  STATE.loadIntervalId = null;
+  stopBlockLoading();
 
   STATE.channelSlugs = [newSlug];
+  STATE.loadToken = (STATE.loadToken || 0) + 1;
   STATE.currentChannelInfo = null;
   STATE.allFetchedBlocks = [];
   STATE.blockById = new Map();
@@ -303,7 +341,7 @@ async function loadCachedChannel(slug) {
       );
       renderBlockBatch(STATE.cachedBlockOrder.slice(0, initialBlocks));
       STATE.currentlyDisplayedBlocks = initialBlocks;
-      STATE.loadIntervalId = setInterval(loadMoreBlocks, CONFIG.loadInterval);
+      startBlockLoading();
     } else {
       const maxBlocks = CONFIG.maxBlocks || STATE.cachedBlockOrder.length;
       const blocksToRender = STATE.cachedBlockOrder.slice(0, maxBlocks);
@@ -333,8 +371,19 @@ async function loadCachedChannel(slug) {
 }
 
 async function loadChannelFromApi(slug, cacheable) {
+  // On the canvas, blocks show as soon as the first pages arrive. A newer
+  // load (STATE.loadToken) makes this one's late pages harmless.
+  const token = STATE.loadToken;
+  const streamBlocks = getSavedLayoutMode() === "canvas"
+    ? (prefix) => {
+      if (token !== STATE.loadToken) return;
+      useBlocks(prefix);
+      startBlockLoading();
+    }
+    : null;
   try {
-    const blocks = await fetchBlocksForSlug(slug);
+    const blocks = await fetchBlocksForSlug(slug, streamBlocks);
+    if (token !== STATE.loadToken) return;
     if (!blocks || blocks.length === 0) {
       throw new Error(`No blocks found in channel: ${slug}`);
     }
@@ -354,8 +403,7 @@ async function loadChannelFromApi(slug, cacheable) {
     }
 
     startMemoryMonitoring();
-    loadMoreBlocks();
-    STATE.loadIntervalId = setInterval(loadMoreBlocks, CONFIG.loadInterval);
+    startBlockLoading();
     applySavedLayoutMode();
     outputLog(`[API] Successfully loaded ${blocks.length} blocks`);
   } catch (error) {
@@ -480,11 +528,7 @@ function initBlockLimitWarningListeners() {
     CONFIG.userOverrideBlockLimit = true;
     warningDialog.style.display = "none";
 
-    if (STATE.loadIntervalId === null) {
-      STATE.loadIntervalId = setInterval(loadMoreBlocks, CONFIG.loadInterval);
-    }
-
-    loadMoreBlocks();
+    startBlockLoading();
   };
 
   const flowModeButton = document.getElementById("use-flow-mode-btn");
@@ -524,8 +568,7 @@ function loadMoreBlocks() {
 
   // Flow and File render from allFetchedBlocks; DOM batch loading must not run underneath them.
   if (STATE.layoutMode === "flow" || STATE.layoutMode === "file") {
-    clearInterval(STATE.loadIntervalId);
-    STATE.loadIntervalId = null;
+    stopBlockLoading();
     return;
   }
 
@@ -542,8 +585,7 @@ function loadMoreBlocks() {
       `[loadMoreBlocks] Initial block limit reached (${CONFIG.maxBlocks}), showing warning`,
     );
     showBlockLimitWarning();
-    clearInterval(STATE.loadIntervalId);
-    STATE.loadIntervalId = null;
+    stopBlockLoading();
     STATE.isLoading = false;
     return;
   }
@@ -552,8 +594,7 @@ function loadMoreBlocks() {
     outputLog(
       `[loadMoreBlocks] Block limit reached (${maxAllowedBlocks}), stopping auto-load`,
     );
-    clearInterval(STATE.loadIntervalId);
-    STATE.loadIntervalId = null;
+    stopBlockLoading();
     STATE.isLoading = false;
     return;
   }
@@ -566,8 +607,7 @@ function loadMoreBlocks() {
   if (nextBatch.length === 0) {
     outputLog("[loadMoreBlocks] No more blocks to load.");
     STATE.isLoading = false;
-    clearInterval(STATE.loadIntervalId);
-    STATE.loadIntervalId = null;
+    stopBlockLoading();
     return;
   }
 
@@ -587,11 +627,6 @@ function loadMoreBlocks() {
 
   STATE.currentlyDisplayedBlocks += blocksToRender.length;
 
-  // Keep the grid coherent while batches stream in.
-  if (STATE.layoutMode === "canvas" && blocksToRender.length > 0 && isCanvasTidy()) {
-    tileBlocks();
-  }
-
   if (isMobile && STATE.currentlyDisplayedBlocks > CONFIG.maxBlocks / 2) {
     cleanupOffscreenBlocks();
   }
@@ -600,8 +635,7 @@ function loadMoreBlocks() {
     outputLog(
       `[loadMoreBlocks] All blocks loaded: ${STATE.currentlyDisplayedBlocks}`,
     );
-    clearInterval(STATE.loadIntervalId);
-    STATE.loadIntervalId = null;
+    stopBlockLoading();
   }
 
   STATE.isLoading = false;
@@ -835,9 +869,7 @@ async function main() {
     if (STATE.memoryMonitorId) {
       clearInterval(STATE.memoryMonitorId);
     }
-    if (STATE.loadIntervalId) {
-      clearInterval(STATE.loadIntervalId);
-    }
+    stopBlockLoading();
 
     document.querySelectorAll(".block").forEach((block) => {
       if (block._imageObserver) {

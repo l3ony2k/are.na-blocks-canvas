@@ -3722,8 +3722,7 @@ function enterPanesMode(initialSlug = null) {
     if (initialSlug) openInPane(focusedPane(), initialSlug);
     return;
   }
-  clearInterval(STATE.loadIntervalId);
-  STATE.loadIntervalId = null;
+  stopBlockLoading();
   clearRenderedBlocks();
   PANES.active = true;
   STATE.layoutMode = "file";

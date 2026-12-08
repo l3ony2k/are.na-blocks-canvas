@@ -32,6 +32,9 @@ function beginHistoryEntry(label) {
   entry.commit = ({ undo, redo, refresh = null, message = label, actions = [] }) => {
     if (entry.state !== "pending") return;
     Object.assign(entry, { undo, redo, refresh, state: "done" });
+    // Capped here rather than when the entry opens: an action that ends up
+    // aborted mustn't push the oldest undo off the stack.
+    if (HISTORY.undo.length > HISTORY_LIMIT) HISTORY.undo.splice(0, HISTORY.undo.length - HISTORY_LIMIT);
     settle();
     showToast({
       message,
@@ -51,7 +54,6 @@ function beginHistoryEntry(label) {
     settle();
   };
   HISTORY.undo.push(entry);
-  if (HISTORY.undo.length > HISTORY_LIMIT) HISTORY.undo.shift();
   HISTORY.epoch += 1;
   entry.epoch = HISTORY.epoch;
   entry.setAsideRedo = HISTORY.redo;

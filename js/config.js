@@ -3,7 +3,6 @@ const CONFIG = {
   defaultChannel: 'ephemeral-visions',
   accessToken: localStorage.getItem('arenaAccessToken') || '',
   blocksPerLoad: isMobileDevice() ? 10 : 20,     // Reduce batch size on mobile
-  loadInterval: isMobileDevice() ? 300 : 100,    // More time between batches on mobile
   doubleClickDelay: 300,
   dbName: 'ArenaBlocksDB',
   dbVersion: 4,
@@ -55,7 +54,7 @@ const STATE = {
   currentChannelInfo: null,
   currentlyDisplayedBlocks: 0,
   isLoading: false,
-  loadIntervalId: null,
+  loadFrameId: null,
   cachedBlockPositions: {},
   cachedBlockOrder: [],
   visibleBlockIds: new Set(),

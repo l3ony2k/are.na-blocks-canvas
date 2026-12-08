@@ -13,3 +13,8 @@ wrangler.jsonc
 README.md
 LICENSE
 CHANGELOG.md
+tests
+package.json
+package-lock.json
+playwright.config.js
+playwright-report

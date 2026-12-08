@@ -425,13 +425,19 @@ const arenaAPI = (() => {
 
     const firstPage = await getChannelContentsPage(id, 1, per, sort);
     // Indexed by page number, so pages stay in order however they arrive.
+    // `prefix`, when set, is every item of the pages so far without a gap
+    // (pages 1..k), so a caller can show the start before the rest arrives.
     const pages = [];
     let loaded = 0;
+    let contiguous = 0;
     const addPage = (page, result) => {
       pages[page - 1] = result;
       loaded += result.data.length;
+      const before = contiguous;
+      while (pages[contiguous]) contiguous += 1;
       if (onPageLoaded) {
-        onPageLoaded({ page, loaded, pageCount: result.data.length, total: firstPage.meta.total_count });
+        const prefix = contiguous > before ? pages.slice(0, contiguous).flatMap(entry => entry.data) : null;
+        onPageLoaded({ page, loaded, pageCount: result.data.length, total: firstPage.meta.total_count, prefix });
       }
     };
     addPage(1, firstPage);

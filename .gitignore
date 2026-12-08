@@ -25,3 +25,6 @@ build/
 *.log 
 # Wrangler local state
 .wrangler/
+# Test output
+test-results/
+playwright-report/

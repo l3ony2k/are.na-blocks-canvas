@@ -1,0 +1,17 @@
+{
+  "name": "are-na-blocks-canvas",
+  "private": true,
+  "type": "module",
+  "description": "Dev tooling only: the site itself has no build step and no runtime dependencies.",
+  "scripts": {
+    "test": "node --test --test-reporter=spec tests/unit",
+    "test:e2e": "playwright test",
+    "serve": "python3 -m http.server 4173"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.2",
+    "fake-indexeddb": "^6.2.9",
+    "fast-check": "^4.11.0",
+    "jsdom": "^31.0.1"
+  }
+}

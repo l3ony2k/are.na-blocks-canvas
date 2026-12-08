@@ -1,0 +1,64 @@
+// Load the app's classic scripts into a jsdom window, the same way
+// index.html does (one shared global scope), without starting it: main()
+// isn't called. `app.get("name")` reads any top-level binding, const and let
+// included, from inside that scope.
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+import vm from 'node:vm';
+import { JSDOM, VirtualConsole } from 'jsdom';
+import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
+import { createFakeArena } from '../fake-arena.js';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const html = readFileSync(path.join(root, 'index.html'), 'utf8');
+const scripts = [...html.matchAll(/<script src="(js\/[^"]+)"><\/script>/g)].map(m => m[1]);
+const sources = new Map(scripts.map(file => [file, readFileSync(path.join(root, file), 'utf8')]));
+
+export function loadApp({ arena = createFakeArena(), storage = {}, userAgent, hash = '' } = {}) {
+  const virtualConsole = new VirtualConsole();
+  const errors = [];
+  virtualConsole.on('jsdomError', (error) => {
+    if (!/Not implemented/.test(error.message)) errors.push(error);
+  });
+  const dom = new JSDOM(html.replace(/<script\b[\s\S]*?<\/script>/g, ''), {
+    url: `https://abc.test/${hash}`,
+    runScripts: 'outside-only',
+    pretendToBeVisual: true,
+    virtualConsole,
+    userAgent,
+  });
+  const { window } = dom;
+  Object.entries(storage).forEach(([key, value]) => window.localStorage.setItem(key, value));
+
+  window.indexedDB = new IDBFactory();
+  window.IDBKeyRange = IDBKeyRange;
+  window.fetch = arena.fetch;
+  window.Response = Response;
+  window.AbortController = AbortController;
+  window.structuredClone = structuredClone;
+  window.matchMedia = (query) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} });
+  class NoopObserver { observe() {} unobserve() {} disconnect() {} takeRecords() { return []; } }
+  window.IntersectionObserver = NoopObserver;
+  window.ResizeObserver = NoopObserver;
+  window.HTMLCanvasElement.prototype.getContext = () => null;
+  window.scrollTo = () => {};
+  if (!window.PointerEvent) window.PointerEvent = window.MouseEvent;
+  window.console = console;
+
+  const context = dom.getInternalVMContext();
+  for (const [file, source] of sources) {
+    const code = file === 'js/main.js' ? source.replace(/^main\(\);\s*$/m, '') : source;
+    try {
+      new vm.Script(code, { filename: path.join(root, file) }).runInContext(context);
+    } catch (error) {
+      error.message = `${file}: ${error.message}`;
+      throw error;
+    }
+  }
+
+  const get = (expression) => new vm.Script(expression).runInContext(context);
+  return { window, document: window.document, get, arena, errors, close: () => window.close() };
+}
+
+export { createFakeArena };

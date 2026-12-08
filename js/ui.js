@@ -3199,8 +3199,7 @@ function enterFlowMode() {
     return;
   }
 
-  clearInterval(STATE.loadIntervalId);
-  STATE.loadIntervalId = null;
+  stopBlockLoading();
   clearRenderedBlocks();
 
   document.body.classList.add("flow-mode");
@@ -3300,7 +3299,7 @@ function renderInitialBlocksForCurrentChannel() {
   STATE.currentlyDisplayedBlocks = blocksToRender.length;
 
   if (isMobileDevice() && STATE.currentlyDisplayedBlocks < STATE.allFetchedBlocks.length) {
-    STATE.loadIntervalId = setInterval(loadMoreBlocks, CONFIG.loadInterval);
+    startBlockLoading();
   }
 }
 
