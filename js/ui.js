@@ -76,16 +76,16 @@ function throttle(func, delay) {
   };
 }
 
-function getTranslateXValue(element) {
-  const style = window.getComputedStyle(element);
-  const matrix = new DOMMatrix(style.transform);
-  return matrix.m41;
+function getTranslate(element) {
+  const matrix = new DOMMatrix(window.getComputedStyle(element).transform);
+  return { x: matrix.m41, y: matrix.m42 };
 }
 
-function getTranslateYValue(element) {
-  const style = window.getComputedStyle(element);
-  const matrix = new DOMMatrix(style.transform);
-  return matrix.m42;
+// Stop an image's load and free its pixels.
+function unloadImage(image) {
+  image.onload = null;
+  image.onerror = null;
+  image.removeAttribute("src");
 }
 
 function updateThemeToggleText(theme) {
@@ -2107,9 +2107,7 @@ function clearFlowGifInstances() {
   const images = [...Array.from(STATE.flow.gifVisible?.values() || []), ...(STATE.flow.gifPool || [])];
   images.forEach((image) => {
     image._flowGifToken = null;
-    image.onload = null;
-    image.onerror = null;
-    image.removeAttribute("src");
+    unloadImage(image);
     image.remove();
   });
   STATE.flow.gifVisible?.clear();
@@ -2358,9 +2356,7 @@ function trimFlowImageCache() {
       continue;
     }
 
-    entry.image.onload = null;
-    entry.image.onerror = null;
-    entry.image.removeAttribute("src");
+    unloadImage(entry.image);
     flow.imageCache.delete(url);
   }
 }
@@ -2602,48 +2598,22 @@ function drawFlowCanvasBlock(ctx, placement, theme, shadow) {
   ctx.restore();
 }
 
-function findFirstVisibleFlowItem(items, localTop) {
+// The first index whose item fails `before` (items are sorted by y).
+function lowerBound(items, before) {
   let low = 0;
   let high = items.length;
-
   while (low < high) {
-    const mid = Math.floor((low + high) / 2);
-    if (items[mid].y + items[mid].height < localTop) {
-      low = mid + 1;
-    } else {
-      high = mid;
-    }
+    const mid = (low + high) >> 1;
+    if (before(items[mid])) low = mid + 1;
+    else high = mid;
   }
-
   return low;
 }
 
-function findPastVisibleFlowItem(items, localBottom) {
-  let low = 0;
-  let high = items.length;
-
-  while (low < high) {
-    const mid = Math.floor((low + high) / 2);
-    if (items[mid].y <= localBottom) {
-      low = mid + 1;
-    } else {
-      high = mid;
-    }
-  }
-
-  return low;
-}
-
-function getVisibleFlowPlacements(renderBuffer = CONFIG.flowRenderBuffer, collectKeys = true) {
-  if (STATE.layoutMode !== "flow" || !STATE.flow) {
-    return { visibleKeys: new Set(), placements: [] };
-  }
-
+function getVisibleFlowPlacements(buffer) {
   const flow = STATE.flow;
   const { pattern } = flow;
-  if (!pattern.hasItems) {
-    return { visibleKeys: new Set(), placements: [] };
-  }
+  if (!pattern.hasItems) return [];
 
   // Placements are computed in world units; the canvas render pass scales
   // them by the zoom factor, so the visible world region grows as the
@@ -2651,7 +2621,6 @@ function getVisibleFlowPlacements(renderBuffer = CONFIG.flowRenderBuffer, collec
   const zoom = flow.zoom || 1;
   const worldWidth = window.innerWidth / zoom;
   const worldHeight = getFlowViewportHeight() / zoom;
-  const buffer = renderBuffer;
   const viewport = {
     left: -buffer,
     top: -buffer,
@@ -2661,7 +2630,6 @@ function getVisibleFlowPlacements(renderBuffer = CONFIG.flowRenderBuffer, collec
 
   const minTileX = Math.floor((-flow.offsetX - buffer) / pattern.width) - 1;
   const maxTileX = Math.ceil((-flow.offsetX + worldWidth + buffer) / pattern.width) + 1;
-  const visibleKeys = collectKeys ? new Set() : null;
   const placements = [];
 
   for (let tileX = minTileX; tileX <= maxTileX; tileX += 1) {
@@ -2681,8 +2649,8 @@ function getVisibleFlowPlacements(renderBuffer = CONFIG.flowRenderBuffer, collec
       for (let cycleY = minCycleY; cycleY <= maxCycleY; cycleY += 1) {
         const localTop = viewport.top - flow.offsetY - cycleY * column.height;
         const localBottom = viewport.bottom - flow.offsetY - cycleY * column.height;
-        const startIndex = findFirstVisibleFlowItem(column.items, localTop);
-        const endIndex = findPastVisibleFlowItem(column.items, localBottom);
+        const startIndex = lowerBound(column.items, (item) => item.y + item.height < localTop);
+        const endIndex = lowerBound(column.items, (item) => item.y <= localBottom);
 
         for (let itemIndex = startIndex; itemIndex < endIndex; itemIndex += 1) {
           const item = column.items[itemIndex];
@@ -2692,37 +2660,25 @@ function getVisibleFlowPlacements(renderBuffer = CONFIG.flowRenderBuffer, collec
             continue;
           }
 
-          const key = `${tileX}:${column.index}:${cycleY}:${item.blockIndex}`;
-          visibleKeys?.add(key);
-          placements.push({ key, item, x: screenX, y: screenY });
+          placements.push({ key: `${tileX}:${column.index}:${cycleY}:${item.blockIndex}`, item, x: screenX, y: screenY });
         }
       }
     });
   }
 
-  return { visibleKeys, placements };
+  return placements;
 }
 
 function renderFlowViewport() {
-  if (STATE.layoutMode !== "flow" || !STATE.flow) {
-    return;
-  }
-
-  renderFlowCanvasViewport();
-}
-
-function renderFlowCanvasViewport() {
   const flow = STATE.flow;
-  if (!flow?.ctx) {
-    return;
-  }
+  if (STATE.layoutMode !== "flow" || !flow?.ctx) return;
 
   resizeFlowCanvas();
   const zoom = flow.zoom || 1;
   const renderBuffer = (CONFIG.flowCanvasRenderBuffer || 0) / zoom;
-  const { placements } = getVisibleFlowPlacements(renderBuffer, false);
+  const placements = getVisibleFlowPlacements(renderBuffer);
   const mediaBuffer = Math.max(CONFIG.flowCanvasRenderBuffer || 0, CONFIG.flowMediaPreloadBuffer || 0) / zoom;
-  const { placements: mediaPlacements } = getVisibleFlowPlacements(mediaBuffer, false);
+  const mediaPlacements = getVisibleFlowPlacements(mediaBuffer);
   const selectedMedia = selectFlowMediaPlacements(placements, mediaPlacements, zoom);
   const ctx = flow.ctx;
   const width = window.innerWidth;
@@ -2809,9 +2765,7 @@ function releaseFlowGifImage(key, image) {
   flow.gifVisible.delete(key);
   image._flowGifToken = null;
   image._flowGifDrawn = false;
-  image.onload = null;
-  image.onerror = null;
-  image.removeAttribute("src");
+  unloadImage(image);
   image.style.visibility = "hidden";
   image.style.transform = "translate3d(-10000px, -10000px, 0)";
   image.remove();

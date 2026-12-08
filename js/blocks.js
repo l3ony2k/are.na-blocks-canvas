@@ -186,8 +186,7 @@ function handleWheelRotation(event) {
   const delta = Math.sign(event.deltaY);
   const rotationStep = 5;
   const newRotation = currentRotation + delta * rotationStep;
-  const x = getTranslateXValue(block);
-  const y = getTranslateYValue(block);
+  const { x, y } = getTranslate(block);
 
   block.style.transform = `translate(${x}px, ${y}px) rotate(${newRotation}deg)`;
   if (DOM_DRAG.element === block) {
@@ -213,8 +212,9 @@ const DOM_DRAG = {
 function beginDomDrag(element, pageX, pageY) {
   const rotationMatch = element.style.transform.match(/rotate\(([^)]+)\)/);
   DOM_DRAG.element = element;
-  DOM_DRAG.offsetX = pageX - getTranslateXValue(element);
-  DOM_DRAG.offsetY = pageY - getTranslateYValue(element);
+  const start = getTranslate(element);
+  DOM_DRAG.offsetX = pageX - start.x;
+  DOM_DRAG.offsetY = pageY - start.y;
   DOM_DRAG.startX = pageX;
   DOM_DRAG.startY = pageY;
   DOM_DRAG.width = element.offsetWidth;
@@ -262,8 +262,7 @@ function endDomDrag() {
   }
 
   if (DOM_DRAG.isDragging && element.isConnected) {
-    const x = getTranslateXValue(element);
-    const y = getTranslateYValue(element);
+    const { x, y } = getTranslate(element);
     const blockId = element.dataset.blockId;
     STATE.cachedBlockPositions[blockId] = { x, y, rotation: DOM_DRAG.rotation };
     releaseCanvasTidy();
@@ -568,8 +567,7 @@ const handleResize = throttle(() => {
       maxY: viewport.maxY - blockHeight / 2
     };
 
-    let x = getTranslateXValue(block);
-    let y = getTranslateYValue(block);
+    let { x, y } = getTranslate(block);
 
     x = Math.min(Math.max(x, bounds.minX), bounds.maxX);
     y = Math.min(Math.max(y, bounds.minY), bounds.maxY);
