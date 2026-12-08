@@ -220,7 +220,10 @@ function makeSubmenuAction(label, onClick) {
   const button = document.createElement("button");
   button.type = "button";
   button.textContent = label;
-  button.addEventListener("click", onClick);
+  button.addEventListener("click", (event) => {
+    closeAppMenu();
+    onClick(event);
+  });
   return button;
 }
 
@@ -251,83 +254,35 @@ function rebuildAppMenu() {
   const menu = document.getElementById("app-menu");
   menu.replaceChildren();
 
-  menu.appendChild(
-    makeMenuItem("channel info", () => {
-      showCurrentChannelDetail();
-    }),
-  );
-
+  menu.appendChild(makeMenuItem("channel info", showCurrentChannelDetail));
   const history = makeSubmenuItem("recently surfed");
   history.submenu.appendChild(makeMenuHint("loading..."));
   populateHistorySubmenu(history.submenu);
   menu.appendChild(history.item);
-
-  menu.appendChild(
-    makeMenuItem("random surf", () => {
-      startRandomSurf();
-    }),
-  );
-
+  menu.appendChild(makeMenuItem("random surf", startRandomSurf));
   menu.appendChild(makeSeparator());
 
   if (isLoggedIn()) {
-    menu.appendChild(
-      makeMenuItem("feed", (event) => {
-        openFromMenu("!feed", event);
-      }),
-    );
-
-    const account = makeSubmenuItem(
-      STATE.currentUser.name || STATE.currentUser.slug || "account",
-      { avatarUrl: STATE.currentUser.avatar },
-    );
-    account.submenu.appendChild(
-      makeSubmenuAction("my channels", () => {
-        closeAppMenu();
-        openMyChannelsDropdown();
-      }),
-    );
-    if (STATE.currentUser.slug) {
-      account.submenu.appendChild(
-        makeSubmenuAction("browse my profile", (event) => {
-          closeAppMenu();
-          openFromMenu(`@${STATE.currentUser.slug}`, event);
-        }),
-      );
-      account.submenu.appendChild(
-        makeSubmenuAction("profile on are.na", () => {
-          closeAppMenu();
-          window.open(`https://www.are.na/${STATE.currentUser.slug}`, "_blank");
-        }),
+    menu.appendChild(makeMenuItem("feed", (event) => openFromMenu("!feed", event)));
+    const { slug, name, avatar } = STATE.currentUser;
+    const account = makeSubmenuItem(name || slug || "account", { avatarUrl: avatar });
+    const actions = [["my channels", openMyChannelsDropdown]];
+    if (slug) {
+      actions.push(
+        ["browse my profile", (event) => openFromMenu(`@${slug}`, event)],
+        ["profile on are.na", () => window.open(`https://www.are.na/${slug}`, "_blank")],
       );
     }
-    account.submenu.appendChild(
-      makeSubmenuAction("log out", () => {
-        closeAppMenu();
-        clearAuth();
-      }),
-    );
+    actions.push(["log out", clearAuth]);
+    actions.forEach(([label, run]) => account.submenu.appendChild(makeSubmenuAction(label, run)));
     menu.appendChild(account.item);
   } else {
-    menu.appendChild(
-      makeMenuItem("log in", () => {
-        openLoginDialog();
-      }),
-    );
+    menu.appendChild(makeMenuItem("log in", openLoginDialog));
   }
 
   menu.appendChild(makeSeparator());
-
-  menu.appendChild(
-    makeMenuItem("help", () => {
-      showHelpView();
-    }),
-  );
-  menu.appendChild(
-    makeMenuItem("about", () => {
-      showAboutView();
-    }),
-  );
+  menu.appendChild(makeMenuItem("help", showHelpView));
+  menu.appendChild(makeMenuItem("about", showAboutView));
 }
 
 async function populateHistorySubmenu(submenu) {
@@ -368,10 +323,7 @@ async function populateHistorySubmenu(submenu) {
     submenu.appendChild(button);
   });
 
-  const viewAll = makeSubmenuAction("view all ▸", () => {
-    closeAppMenu();
-    showHistoryView();
-  });
+  const viewAll = makeSubmenuAction("view all ▸", showHistoryView);
   viewAll.className = "submenu-view-all";
   submenu.appendChild(viewAll);
 }

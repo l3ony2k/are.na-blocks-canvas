@@ -34,8 +34,7 @@ function getFileThumbnailVersion(block) {
 }
 
 function createFileListThumbnail(block) {
-  const thumbnail = document.createElement("div");
-  thumbnail.className = "file-list-thumbnail";
+  const thumbnail = paneEl("div", "file-list-thumbnail");
   const version = getFileThumbnailVersion(block);
   if (version?.url) {
     const image = document.createElement("img");
@@ -45,8 +44,7 @@ function createFileListThumbnail(block) {
     image.decoding = "async";
     thumbnail.appendChild(image);
   } else {
-    const label = document.createElement("span");
-    label.textContent = { text: "TXT", link: "URL", attachment: "FILE", embed: "EMB", channel: "CH" }[block.kind] || "—";
+    const label = paneEl("span", "", { text: "TXT", link: "URL", attachment: "FILE", embed: "EMB", channel: "CH" }[block.kind] || "—");
     if (block.kind === "channel") addVisibilityClass(label, block.visibility);
     thumbnail.appendChild(label);
   }
@@ -193,67 +191,45 @@ function createFileDropdown({ value, options, labels = null, title, className = 
 }
 
 function createFileButtonGroup(className) {
-  const group = document.createElement("div");
-  group.className = `file-button-group ${className}`;
-  return group;
+  return paneEl("div", `file-button-group ${className}`);
 }
 
 // A grid card. `preview` replaces the block preview (pending uploads use it).
 function buildFileGridCard(block, size, preview = null) {
-  const card = document.createElement("article");
-  card.className = `file-card file-card-${size}`;
+  const card = paneEl("article", `file-card file-card-${size}`);
   if (block.kind === "channel") {
     card.classList.add("file-channel-card", getChannelCardClass(block.visibility));
   }
-  const previewWrap = document.createElement("div");
-  previewWrap.className = "file-grid-preview-wrap";
+  const previewWrap = paneEl("div", "file-grid-preview-wrap");
   previewWrap.appendChild(preview || createFileGridPreview(block));
-  card.appendChild(previewWrap);
 
-  const text = document.createElement("div");
-  text.className = "file-card-text";
   const titleText = getFileTitle(block);
-  const title = document.createElement("div");
-  title.className = "file-item-title";
-  title.textContent = titleText;
+  const title = paneEl("div", "file-item-title", titleText);
   title.title = titleText;
-  const basicMeta = document.createElement("div");
-  basicMeta.className = "file-item-meta file-basic-meta";
-  basicMeta.textContent = `${block.kind || "unknown"} · ${getFileAuthor(block)}`;
-
+  const basicMeta = paneEl("div", "file-item-meta file-basic-meta", `${block.kind || "unknown"} · ${getFileAuthor(block)}`);
   const details = [];
   if (Number.isFinite(block.counts?.channels)) details.push(`${block.counts.channels} channels`);
   const comments = block.commentCount ?? block.counts?.comments;
   if (Number.isFinite(comments)) details.push(`${comments} comments`);
-  if (details.length) {
-    const stats = document.createElement("span");
-    stats.className = "file-grid-stats";
-    stats.textContent = ` · ${details.join(" · ")}`;
-    basicMeta.appendChild(stats);
-  }
-  text.append(title, basicMeta);
-  const dates = document.createElement("div");
-  dates.className = "file-item-meta file-grid-details";
-  dates.textContent = `A ${formatFileDate(getFileAddedDate(block), true)} · U ${formatFileDate(block.updatedAt, true)}`;
-  text.appendChild(dates);
-  card.appendChild(text);
+  if (details.length) basicMeta.appendChild(paneEl("span", "file-grid-stats", ` · ${details.join(" · ")}`));
+  const dates = paneEl("div", "file-item-meta file-grid-details",
+    `A ${formatFileDate(getFileAddedDate(block), true)} · U ${formatFileDate(block.updatedAt, true)}`);
+  const text = paneEl("div", "file-card-text");
+  text.append(title, basicMeta, dates);
+  card.append(previewWrap, text);
   return card;
 }
 
 function createFileListCell(text, className = "", title = text) {
-  const cell = document.createElement("td");
-  cell.className = className;
-  cell.textContent = text;
+  const cell = paneEl("td", className, text);
   cell.title = title;
   return cell;
 }
 
 // A list (table) row.
 function buildFileListRow(block) {
-  const row = document.createElement("tr");
-  row.className = "file-row";
-  const thumbnailCell = document.createElement("td");
-  thumbnailCell.className = "file-thumbnail-cell";
+  const row = paneEl("tr", "file-row");
+  const thumbnailCell = paneEl("td", "file-thumbnail-cell");
   thumbnailCell.appendChild(createFileListThumbnail(block));
   const titleCell = createFileListCell(getFileListTitle(block), "file-list-title", getFileTitle(block));
   if (block.kind === "channel") addVisibilityClass(titleCell, block.visibility);
@@ -272,9 +248,7 @@ function buildFileListRow(block) {
 function createFileTableColumns() {
   const columns = document.createElement("colgroup");
   ["thumbnail", "title", "type", "added", "updated", "author", "comments"].forEach((name) => {
-    const column = document.createElement("col");
-    column.className = `file-column-${name}`;
-    columns.appendChild(column);
+    columns.appendChild(paneEl("col", `file-column-${name}`));
   });
   return columns;
 }
