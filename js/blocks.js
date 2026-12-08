@@ -555,30 +555,24 @@ const handleResize = throttle(() => {
     maxY: window.innerHeight - 30
   };
 
-  const blocks = document.querySelectorAll('.block');
-
-  blocks.forEach(block => {
-    const blockWidth = block.offsetWidth;
-    const blockHeight = block.offsetHeight;
-    const bounds = {
-      minX: -blockWidth / 2,
-      minY: -blockHeight / 2,
-      maxX: viewport.maxX - blockWidth / 2,
-      maxY: viewport.maxY - blockHeight / 2
-    };
-
-    let { x, y } = getTranslate(block);
-
-    x = Math.min(Math.max(x, bounds.minX), bounds.maxX);
-    y = Math.min(Math.max(y, bounds.minY), bounds.maxY);
-
+  // Read every size and position first, then write: interleaving them
+  // forces a style and layout pass per block.
+  const reads = Array.from(document.querySelectorAll('.block'), (block) => ({
+    block,
+    width: block.offsetWidth,
+    height: block.offsetHeight,
+    ...getTranslate(block),
+  }));
+  reads.forEach(({ block, width, height, x: oldX, y: oldY }) => {
+    const x = Math.min(Math.max(oldX, -width / 2), viewport.maxX - width / 2);
+    const y = Math.min(Math.max(oldY, -height / 2), viewport.maxY - height / 2);
+    if (x === oldX && y === oldY) return;
     const currentRotation = (block.style.transform.match(/rotate\(([^)]+)\)/) || ['', '0deg'])[1];
     block.style.transform = `translate(${x}px, ${y}px) rotate(${currentRotation})`;
-
-    const blockId = block.dataset.blockId;
-    if (blockId && STATE.cachedBlockPositions[blockId]) {
-      STATE.cachedBlockPositions[blockId].x = x;
-      STATE.cachedBlockPositions[blockId].y = y;
+    const cached = STATE.cachedBlockPositions[block.dataset.blockId];
+    if (cached) {
+      cached.x = x;
+      cached.y = y;
     }
   });
 
