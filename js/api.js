@@ -36,7 +36,22 @@ const arenaAPI = (() => {
   const READ_RETRIES = 3;
   const RETRYABLE_STATUS = new Set([429, 502, 503, 504]);
 
-  async function requestJson(path, options = {}) {
+  // Identical reads still in flight share one request (File mode's pane and
+  // the router both ask for the channel they open, for example).
+  const inFlight = new Map();
+
+  function requestJson(path, options = {}) {
+    const shareable = !options.method && !options.signal;
+    if (!shareable) return fetchJson(path, options);
+    const key = `${CONFIG.accessToken || ''} ${path}`;
+    if (!inFlight.has(key)) {
+      const request = fetchJson(path, options).finally(() => inFlight.delete(key));
+      inFlight.set(key, request);
+    }
+    return inFlight.get(key);
+  }
+
+  async function fetchJson(path, options = {}) {
     const method = (options.method || 'GET').toUpperCase();
     const retryable = method === 'GET';
     for (let attempt = 0; ; attempt += 1) {
@@ -194,6 +209,9 @@ const arenaAPI = (() => {
       notifyWriteQueue();
       runWriteQueue();
     }).then(async response => {
+      // Reads started before this write may predate it: later reads mustn't
+      // join them.
+      inFlight.clear();
       if (!response.ok) throw await apiError(response, true);
       if (response.status === 204) return null;
       const text = await response.text();

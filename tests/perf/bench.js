@@ -69,6 +69,26 @@ const scenarios = {
     await context.close();
     return { ms, requests: requests() };
   },
+  // File mode: scroll the pane until every item of the channel is loaded.
+  async fileScroll(browser) {
+    const arena = createFakeArena(); arena.seedChannel('big', N);
+    const { page, context, requests } = await newPage(browser, arena, { mode: 'file' });
+    await page.goto(`${BASE}/#big`);
+    await page.waitForFunction(() => document.querySelectorAll('.pane-card').length >= 50, null, { timeout: 60000 });
+    const t0 = Date.now();
+    await page.evaluate(async (n) => {
+      const body = document.querySelector('.pane-body');
+      while (document.querySelectorAll('.pane-card').length < n) {
+        body.scrollTop = body.scrollHeight;
+        body.dispatchEvent(new Event('scroll'));
+        await new Promise(requestAnimationFrame);
+      }
+    }, N);
+    const ms = Date.now() - t0;
+    const longTasks = await page.evaluate(() => performance.getEntriesByType('longtask')?.length ?? -1);
+    await context.close();
+    return { ms, requests: requests(), longTasks };
+  },
   // Flow mode: laid out, then 120 frames of panning; reports mean frame time.
   async flow(browser) {
     const arena = createFakeArena(); arena.seedChannel('big', N, { kinds: ['Image', 'Text', 'Link', 'Image'] });

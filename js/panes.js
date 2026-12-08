@@ -12,7 +12,7 @@
 // the local list is renumbered after each change.
 
 const PANES_LAYOUT_KEY = "panesLayout";
-const PANES_PAGE_SIZE = 50;
+const PANES_PAGE_SIZE = 100;
 // Server-side sorts (lazy loading means the API does the sorting). "position"
 // is the channel's own order, top first; only it allows reordering and
 // dropping at an exact spot. "added" sorts by when each block was connected
@@ -476,25 +476,30 @@ async function loadStorePage(store, options = {}) {
       info = { kind: "feed", slug: store.slug, title: "Your feed", counts: { contents: collected.length } };
       meta = { current_page: 1, has_more_pages: false, total_count: collected.length };
     } else {
+      // The info and the first page are asked for together.
+      let infoRequest = null;
       if (!info || options.reset) {
-        if (store.isUser) {
-          const profile = await arenaAPI.getUserProfile(store.slug.slice(1));
-          info = {
+        infoRequest = store.isUser
+          ? arenaAPI.getUserProfile(store.slug.slice(1)).then((profile) => ({
             kind: "user",
             id: profile.id,
             slug: store.slug,
             title: profile.name ? `${profile.name}` : store.slug,
             counts: { contents: profile.counts?.channels ?? null },
-          };
-        } else {
-          info = await arenaAPI.getChannel(store.slug);
-        }
+          }))
+          : arenaAPI.getChannel(store.slug);
+        infoRequest.catch(() => {});
       }
+      const fetchPage = (page) => (store.isUser
+        ? arenaAPI.getUserChannelsPage(store.slug.slice(1), page, PANES_PAGE_SIZE)
+        : arenaAPI.getChannelContentsPage(store.slug, page, PANES_PAGE_SIZE, PANE_SORTS[store.sort]));
+      const firstPage = fetchPage(startPage);
+      firstPage.catch(() => {});
+      // The info's error explains a failure best (e.g. a private channel).
+      if (infoRequest) info = await infoRequest;
       const pages = options.reset ? Math.max(1, options.pages || 1) : back + 1;
       for (let page = startPage; page < startPage + pages; page += 1) {
-        const result = store.isUser
-          ? await arenaAPI.getUserChannelsPage(store.slug.slice(1), page, PANES_PAGE_SIZE)
-          : await arenaAPI.getChannelContentsPage(store.slug, page, PANES_PAGE_SIZE, PANE_SORTS[store.sort]);
+        const result = await (page === startPage ? firstPage : fetchPage(page));
         collected.push(...result.data.map(withKey));
         meta = result.meta;
         if (!meta?.has_more_pages) break;
@@ -3678,7 +3683,8 @@ function maybeLoadMore(paneId) {
   // A hidden pane (a background tab on phones) has no height and would
   // otherwise count as "near the bottom" forever and load every page.
   if (!body || body.clientHeight === 0) return;
-  if (body.scrollTop + body.clientHeight > body.scrollHeight - 400) loadStorePage(store);
+  // Two screens ahead, so scrolling rarely reaches the end of what's loaded.
+  if (body.scrollTop + body.clientHeight > body.scrollHeight - Math.max(400, 2 * body.clientHeight)) loadStorePage(store);
 }
 
 // ---------------------------------------------------------------------------
