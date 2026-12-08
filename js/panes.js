@@ -288,12 +288,12 @@ function loadSavedLayout() {
         node.size = PANE_SIZES.includes(node.size) ? node.size : "medium";
         node.back = Array.isArray(node.back) ? node.back.filter(isSlug).slice(-20) : [];
         node.fwd = Array.isArray(node.fwd) ? node.fwd.filter(isSlug).slice(0, 20) : [];
-        maxId = Math.max(maxId, Number(String(node.id).slice(1)) || 0);
+        maxId = Math.max(maxId, savedIdNumber(node.id));
         return typeof node.id === "string";
       }
       if (node.type !== "split") return false;
       // Split ids share the counter with panes ("s3", "p4").
-      maxId = Math.max(maxId, Number(String(node.id || "").slice(1)) || 0);
+      maxId = Math.max(maxId, savedIdNumber(node.id));
       node.dir = node.dir === "column" ? "column" : "row";
       node.ratio = Math.min(0.9, Math.max(0.1, Number(node.ratio) || 0.5));
       return valid(node.a) && valid(node.b);
@@ -447,6 +447,14 @@ function positionParam(store, index) {
   return position > realCount(store) ? undefined : position;
 }
 
+// The counter part of a saved pane or split id ("p12" → 12). Anything else
+// (tampered storage: "p1e400", past 2^53) counts as 0: its string can't
+// equal a new id, and taking it would stop the counter from increasing.
+function savedIdNumber(id) {
+  const match = /^[ps](\d{1,9})$/.exec(String(id || ""));
+  return match ? Number(match[1]) : 0;
+}
+
 async function loadStorePage(store, options = {}) {
   if (store.loading && !options.reset) return;
   if (!options.reset && store.page > 0 && !hasMorePages(store)) return;
@@ -521,7 +529,16 @@ async function loadStorePage(store, options = {}) {
       store.page = meta?.current_page || startPage;
     } else {
       const seen = new Set(store.items.map((item) => item.key));
-      store.items.push(...collected.filter((item) => !seen.has(item.key)));
+      // Pages re-read because of local removals overlap what's loaded. A new
+      // item among the overlap was added above the loaded end by someone
+      // else: it belongs higher up (the next reload shows it), not here.
+      let from = 0;
+      if (back > 0) {
+        for (let i = collected.length - 1; i >= 0; i -= 1) {
+          if (seen.has(collected[i].key)) { from = i + 1; break; }
+        }
+      }
+      store.items.push(...collected.slice(from).filter((item) => !seen.has(item.key)));
       store.page = meta?.current_page || startPage;
     }
     store.meta = meta;

@@ -193,7 +193,6 @@ test('PANE-1: "load more" after local removals never skips or repeats items (mod
 });
 
 test('PANE-1: items someone else adds on top don\'t get appended mid-list by a shifted "load more"', {
-  todo: 'PANE-1 open: after a local removal (store.shift > 0) load more re-reads from an earlier page, so a block another client connected on top meanwhile is appended at the bottom of the loaded list (and renumbered with a wrong position). E.g. 51 items, page 1 loaded, someone adds X on top, remove the top item, load more → [...49 items, X, last]',
 }, async () => {
   const env = boot();
   await pane1Property(env, { withAdds: true });
@@ -496,11 +495,9 @@ function checkRestoredLayout(g, where) {
   const sizes = plain(g('PANE_SIZES'));
   const sorts = Object.keys(plain(g('PANE_SORTS')));
   const ids = [];
-  let maxSuffix = 0;
   const walk = (node) => {
     assert.ok(node && typeof node === 'object', `${where}: node exists`);
     ids.push(node.id);
-    maxSuffix = Math.max(maxSuffix, Number(String(node.id).slice(1)) || 0);
     if (node.type === 'pane') {
       assert.ok(node.slug === null || (typeof node.slug === 'string' && node.slug.length > 0), `${where}: slug ${node.slug}`);
       for (const list of [node.back, node.fwd]) {
@@ -519,7 +516,8 @@ function checkRestoredLayout(g, where) {
   };
   walk(g('PANES.root'));
   assert.ok(g('getPane(PANES.focusedId)'), `${where}: focused pane exists`);
-  assert.ok(g('PANES.nextId') > maxSuffix, `${where}: nextId ${g('PANES.nextId')} above every id suffix ${maxSuffix}`);
+  // nextId must keep increasing; uniqueness against the tree is checked below.
+  assert.ok(Number.isSafeInteger(g('PANES.nextId')) && g('PANES.nextId') >= 1, `${where}: nextId ${g('PANES.nextId')} is a safe counter`);
   // No sequence of new panes / splits reuses an id already in the tree.
   const existing = new Set(ids.map(String));
   for (let i = 0; i < 6; i += 1) {
@@ -567,7 +565,7 @@ test('PANE-7: restoring a saved layout never throws and yields a well-formed tre
   env.app.close();
 });
 
-test('PANE-7: a saved id with a huge or non-finite suffix still yields unused new ids', { todo: 'PANE-7 open edge: "p1e400" / "p9007199254740993" make nextId Infinity or > 2^53, so nextId++ stops increasing and new panes share ids' }, () => {
+test('PANE-7: a saved id with a huge or non-finite suffix still yields unused new ids', () => {
   const env = boot();
   const { g, w } = env;
   env.fresh();
