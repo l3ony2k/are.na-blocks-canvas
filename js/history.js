@@ -86,46 +86,39 @@ function noteWaiting(entry) {
   if (entry.state === "pending") showToast({ message: `Waiting for "${entry.label}" to finish…`, seconds: 600 });
 }
 
-// The newest entry that actually happened (waits for one still running).
-async function takeEntry(stack, preferred) {
+// The newest entry of HISTORY[name] that actually happened (waits for one
+// still running). The stack is read afresh each time: dropping an entry
+// replaces the array.
+async function takeEntry(name, preferred) {
   if (preferred) {
     noteWaiting(preferred);
     await preferred.settled;
-    return preferred.state === "done" && stack.includes(preferred) ? preferred : null;
+    return preferred.state === "done" && HISTORY[name].includes(preferred) ? preferred : null;
   }
-  while (stack.length) {
-    const entry = stack[stack.length - 1];
+  while (HISTORY[name].length) {
+    const entry = HISTORY[name][HISTORY[name].length - 1];
     noteWaiting(entry);
     await entry.settled;
-    if (entry.state === "done" && stack.includes(entry)) return entry;
+    if (entry.state === "done" && HISTORY[name].includes(entry)) return entry;
     dropHistoryEntry(entry);
   }
   return null;
 }
 
-function undoHistory(preferred = null) {
+function stepHistory(direction, preferred) {
   return enqueueHistory(async () => {
-    const entry = await takeEntry(HISTORY.undo, preferred);
+    const entry = await takeEntry(direction, preferred);
     if (!entry) {
-      showToast({ message: "Nothing to undo", seconds: 2 });
+      showToast({ message: `Nothing to ${direction}`, seconds: 2 });
       return;
     }
-    HISTORY.undo = HISTORY.undo.filter((item) => item !== entry);
-    await runHistoryStep(entry, "undo");
+    HISTORY[direction] = HISTORY[direction].filter((item) => item !== entry);
+    await runHistoryStep(entry, direction);
   });
 }
 
-function redoHistory(preferred = null) {
-  return enqueueHistory(async () => {
-    const entry = await takeEntry(HISTORY.redo, preferred);
-    if (!entry) {
-      showToast({ message: "Nothing to redo", seconds: 2 });
-      return;
-    }
-    HISTORY.redo = HISTORY.redo.filter((item) => item !== entry);
-    await runHistoryStep(entry, "redo");
-  });
-}
+const undoHistory = (preferred = null) => stepHistory("undo", preferred);
+const redoHistory = (preferred = null) => stepHistory("redo", preferred);
 
 async function runHistoryStep(entry, direction) {
   const undoing = direction === "undo";
@@ -133,10 +126,10 @@ async function runHistoryStep(entry, direction) {
   showToast({ message: `${undoing ? "Undoing" : "Redoing"}: ${entry.label}…`, seconds: 600 });
   try {
     await entry[direction]();
-    // A newer action started meanwhile: it cleared redo, so this undo
-    // can't be redone on top of it.
-    if (!undoing) HISTORY.undo.push(entry);
-    else if (HISTORY.epoch === epoch) HISTORY.redo.push(entry);
+    // A newer action (or a logout) started meanwhile: it cleared redo, so
+    // this undo can't be redone on top of it, and a redo from before a
+    // logout doesn't belong to the next account.
+    if (HISTORY.epoch === epoch) HISTORY[undoing ? "redo" : "undo"].push(entry);
     showToast({
       message: `${undoing ? "Undid" : "Redid"}: ${entry.label}`,
       actionLabel: undoing ? "redo" : "undo",

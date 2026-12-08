@@ -28,3 +28,4 @@ build/
 # Test output
 test-results/
 playwright-report/
+tests/visual/out/
