@@ -43,8 +43,17 @@ export function loadApp({ arena = createFakeArena(), storage = {}, userAgent, ha
   window.ResizeObserver = NoopObserver;
   window.HTMLCanvasElement.prototype.getContext = () => null;
   window.scrollTo = () => {};
+  // Enough DOMMatrix for the app's translate() reads.
+  window.DOMMatrix = class {
+    constructor(transform = '') {
+      const m = /translate\(\s*(-?[\d.e+-]+)px,\s*(-?[\d.e+-]+)px/.exec(transform) || [0, 0, 0];
+      this.m41 = Number(m[1]);
+      this.m42 = Number(m[2]);
+    }
+  };
   if (!window.PointerEvent) window.PointerEvent = window.MouseEvent;
-  window.console = console;
+  // The app logs progress with console.log; keep test output for warnings and errors.
+  window.console = Object.assign(Object.create(console), { log() {}, info() {}, debug() {} });
 
   const context = dom.getInternalVMContext();
   for (const [file, source] of sources) {

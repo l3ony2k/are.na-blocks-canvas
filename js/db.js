@@ -18,6 +18,7 @@ class ArenaDB {
         clearTimeout(timer);
         reject(request.error);
       };
+      // Even after the timeout: an open that finishes late still counts.
       request.onsuccess = () => {
         clearTimeout(timer);
         this.db = request.result;
@@ -46,6 +47,14 @@ class ArenaDB {
           historyStore.createIndex('slug', 'slug', { unique: false });
         }
 
+        // A channel's canvas layout (positions, stacking order) lives apart
+        // from its cached contents: moving a block rewrites a few KB, not
+        // the whole channel, and doesn't make the contents look fresh.
+        if (!db.objectStoreNames.contains('layouts')) {
+          const layoutStore = db.createObjectStore('layouts', { keyPath: 'slug' });
+          layoutStore.createIndex('timestamp', 'timestamp', { unique: false });
+        }
+
         if (!db.objectStoreNames.contains('flowMeasurements')) {
           const measurementStore = db.createObjectStore('flowMeasurements', { keyPath: 'blockId' });
           measurementStore.createIndex('timestamp', 'timestamp', { unique: false });
@@ -62,8 +71,17 @@ class ArenaDB {
   // Run `work(tx)` in one transaction and resolve once it commits, with what
   // `work` returned (a function is called then, to read request results).
   async run(stores, mode, work) {
-    if (!this.ready) this.ready = this.initDB();
-    await this.ready;
+    if (!this.db) {
+      if (!this.ready) this.ready = this.initDB();
+      const ready = this.ready;
+      try {
+        await ready;
+      } catch (error) {
+        // A failed or slow open isn't final: the next call tries again.
+        if (this.ready === ready) this.ready = null;
+        throw error;
+      }
+    }
     return new Promise((resolve, reject) => {
       const tx = this.db.transaction(stores, mode);
       const result = work(tx);
@@ -75,33 +93,38 @@ class ArenaDB {
 
   saveChannel(slug, data) {
     return this.run('channels', 'readwrite', (tx) => {
-      // DOM order captures the current stacking order, but is empty or
-      // partial in flow mode / during progressive loads. Fall back to the
-      // in-memory order for any blocks not currently rendered so the saved
-      // order never loses entries.
-      const domOrder = Array.from(document.querySelectorAll('.block')).map(el => el.dataset.blockId);
-      const seen = new Set(domOrder.map(String));
-      const rest = (STATE.cachedBlockOrder || [])
-        .map(String)
-        .filter(id => !seen.has(id));
-
       tx.objectStore('channels').put({
         slug,
         data,
         cacheVersion: CONFIG.cacheSchemaVersion,
-        positions: STATE.cachedBlockPositions,
-        order: [...domOrder, ...rest],
         timestamp: Date.now()
       });
     });
   }
 
+  saveLayout(slug, positions, order) {
+    return this.run('layouts', 'readwrite', (tx) => {
+      tx.objectStore('layouts').put({ slug, positions, order, timestamp: Date.now() });
+    });
+  }
+
+  getLayout(slug) {
+    return this.run('layouts', 'readonly', (tx) => {
+      const request = tx.objectStore('layouts').get(slug);
+      return () => request.result || null;
+    });
+  }
+
+  // The cached contents, with the layout as `positions` and `order` (older
+  // records kept them inside the channel record).
   getChannel(slug) {
-    return this.run('channels', 'readonly', (tx) => {
-      const request = tx.objectStore('channels').get(slug);
+    return this.run(['channels', 'layouts'], 'readonly', (tx) => {
+      const channel = tx.objectStore('channels').get(slug);
+      const layout = tx.objectStore('layouts').get(slug);
       return () => {
-        const result = request.result;
-        return result && result.cacheVersion !== CONFIG.cacheSchemaVersion ? null : result;
+        const result = channel.result;
+        if (!result || result.cacheVersion !== CONFIG.cacheSchemaVersion) return null;
+        return layout.result ? { ...result, positions: layout.result.positions, order: layout.result.order } : result;
       };
     });
   }
@@ -189,7 +212,7 @@ class ArenaDB {
   }
 
   clearChannels() {
-    const stores = ['channels', 'flowMeasurements'];
+    const stores = ['channels', 'layouts', 'flowMeasurements'];
     return this.run(stores, 'readwrite', (tx) => {
       stores.forEach((name) => tx.objectStore(name).clear());
     });
@@ -201,6 +224,8 @@ class ArenaDB {
       channels: maxAge,
       // Surf history powers "recently surfed", so it outlives block caches.
       history: CONFIG.historyMaxAge || maxAge,
+      // A layout outlives its cached contents: it's what you arranged.
+      layouts: CONFIG.historyMaxAge || maxAge,
       flowMeasurements: CONFIG.flowMeasurementMaxAge || maxAge
     };
     const stores = Object.keys(maxAges);

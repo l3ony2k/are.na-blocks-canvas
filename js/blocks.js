@@ -149,7 +149,7 @@ function commitRaiseBlock(element) {
   }
 
   element.parentElement.appendChild(element);
-  STATE.cachedBlockOrder = Array.from(document.querySelectorAll('.block')).map(el => el.dataset.blockId);
+  raiseInOrder(element.dataset.blockId);
   schedulePositionCacheSave();
 }
 
@@ -268,11 +268,7 @@ function endDomDrag() {
     STATE.cachedBlockPositions[blockId] = { x, y, rotation: DOM_DRAG.rotation };
     if (typeof releaseCanvasTidy === 'function') releaseCanvasTidy();
 
-    const index = STATE.cachedBlockOrder.indexOf(blockId);
-    if (index > -1) {
-      STATE.cachedBlockOrder.splice(index, 1);
-      STATE.cachedBlockOrder.push(blockId);
-    }
+    raiseInOrder(blockId);
     schedulePositionCacheSave();
   }
 
@@ -354,7 +350,7 @@ function bindBlockElement(element, block) {
 
   element.replaceChildren();
   element.className = 'block';
-  element.dataset.blockId = block.id;
+  element.dataset.blockId = canvasKey(block);
   element.dataset.blockKind = block.kind;
 
   switch (block.kind) {

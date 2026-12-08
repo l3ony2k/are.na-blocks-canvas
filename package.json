@@ -4,7 +4,7 @@
   "type": "module",
   "description": "Dev tooling only: the site itself has no build step and no runtime dependencies.",
   "scripts": {
-    "test": "node --test --test-reporter=spec tests/unit",
+    "test": "node --test --test-force-exit --test-reporter=spec tests/unit/*.test.js",
     "test:e2e": "playwright test",
     "serve": "python3 -m http.server 4173"
   },

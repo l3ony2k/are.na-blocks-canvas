@@ -1127,23 +1127,19 @@ async function runRandomSurf() {
 // highlight the destination, then go.
 async function choreographRandomSurf(block, target) {
   const element = document.querySelector(
-    `.block[data-block-id="${block.id}"]`,
+    `.block[data-block-id="${CSS.escape(canvasKey(block))}"]`,
   );
 
   if (element && STATE.layoutMode !== "flow") {
     const x = Math.max(0, (window.innerWidth - element.offsetWidth) / 2);
     const y = Math.max(0, (window.innerHeight - element.offsetHeight) / 2);
     element.style.transform = `translate(${x}px, ${y}px) rotate(0deg)`;
-    STATE.cachedBlockPositions[block.id] = { x, y, rotation: 0 };
+    STATE.cachedBlockPositions[canvasKey(block)] = { x, y, rotation: 0 };
     commitRaiseBlock(element);
     await surfDelay(500);
   }
 
-  const targetShim =
-    element && element.isConnected
-      ? element
-      : { dataset: { blockId: String(block.id) }, style: { display: "" } };
-  showDetailView({ currentTarget: targetShim });
+  showDetailView({ currentTarget: element?.isConnected ? element : detailTargetFor(block) });
 
   const toggle = await waitForElement(
     ".connections-slot .connections-toggle",

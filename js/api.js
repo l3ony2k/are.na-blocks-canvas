@@ -351,6 +351,7 @@ const arenaAPI = (() => {
   }
 
   function normalizeArenaItem(value) {
+    value = value && typeof value === 'object' ? value : {};
     const description = normalizeRichContent(value.description);
     const content = normalizeRichContent(value.content);
     const kind = normalizeKind(value.type);
@@ -361,6 +362,7 @@ const arenaAPI = (() => {
       kind,
       rawType: value.type || null,
       title: value.title || value.source?.title || null,
+      ownTitle: value.title || null,
       slug: value.slug || null,
       descriptionHtml: description?.html || null,
       descriptionPlain: description?.plain || null,
@@ -384,9 +386,17 @@ const arenaAPI = (() => {
       attachment: value.attachment || null,
       embed: value.embed || null,
       arenaUrl: kind === 'channel'
-        ? `https://www.are.na/channel/${value.slug}`
+        ? `https://www.are.na/channel/${value.slug || value.id}`
         : `https://www.are.na/block/${value.id}`
     };
+  }
+
+  function uniqueItems(items) {
+    const seen = new Set();
+    return items.filter(item => {
+      const key = `${item.kind}:${item.id}`;
+      return !seen.has(key) && seen.add(key);
+    });
   }
 
   // GET `path` with query params (in the given order).
@@ -436,7 +446,7 @@ const arenaAPI = (() => {
       const before = contiguous;
       while (pages[contiguous]) contiguous += 1;
       if (onPageLoaded) {
-        const prefix = contiguous > before ? pages.slice(0, contiguous).flatMap(entry => entry.data) : null;
+        const prefix = contiguous > before ? uniqueItems(pages.slice(0, contiguous).flatMap(entry => entry.data)) : null;
         onPageLoaded({ page, loaded, pageCount: result.data.length, total: firstPage.meta.total_count, prefix });
       }
     };
@@ -461,8 +471,9 @@ const arenaAPI = (() => {
     };
     await Promise.all(Array.from({ length: Math.min(PAGE_CONCURRENCY, remaining.length) }, worker));
 
+    // Offset pages fetched while the channel changes can repeat an item.
     return {
-      data: pages.filter(Boolean).flatMap(page => page.data),
+      data: uniqueItems(pages.filter(Boolean).flatMap(page => page.data)),
       meta: firstPage.meta,
       pageErrors
     };

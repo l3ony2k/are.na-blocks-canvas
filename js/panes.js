@@ -127,7 +127,7 @@ function parseSlugInput(value) {
   if (!text) return "";
   const url = text.match(/^(?:https?:\/\/)?(?:www\.)?are\.na\/([^?#]*)/i);
   if (!url) return text.replace(/^#/, "");
-  const parts = url[1].split("/").filter(Boolean).map((part) => decodeURIComponent(part));
+  const parts = url[1].split("/").filter(Boolean).map(safeDecodeURIComponent);
   if (!parts.length) return "";
   const first = parts[0].toLowerCase();
   if (first === "block") return "";
@@ -509,8 +509,10 @@ async function loadStorePage(store, options = {}) {
 
     if (options.reset) {
       // Keep in-flight uploads visible across a reload.
+      // Pages fetched while the channel changed can repeat an item.
       const pending = store.items.filter((item) => item.kind === "pending");
-      store.items = pending.concat(collected);
+      const seen = new Set();
+      store.items = pending.concat(collected.filter((item) => !seen.has(item.key) && seen.add(item.key)));
       store.page = meta?.current_page || startPage;
     } else {
       const seen = new Set(store.items.map((item) => item.key));
@@ -1232,7 +1234,7 @@ function decoratePaneItem(element, item, pane, cancelHost = element) {
   element.classList.add("pane-card");
   element.dataset.key = item.key;
   element.dataset.kind = item.kind;
-  if (item.kind !== "pending") element.dataset.blockId = item.id;
+  if (item.kind !== "pending") element.dataset.blockId = canvasKey(item);
   element.classList.toggle("selected", isSelected(pane, item));
   element.classList.toggle("is-unconfirmed", Boolean(item._pending));
   if (item.kind === "pending") {
@@ -1470,6 +1472,9 @@ function setFocusedPane(id) {
 // Mirror the focused pane in the app header and URL (without triggering the
 // router, which would reload the canvas).
 function syncHeaderWithFocusedPane() {
+  // Only while File mode is on screen: a store reloading later (an undo run
+  // from the canvas) must not point the header at a pane's channel.
+  if (!PANES.active) return;
   const pane = focusedPane();
   const store = paneStore(pane);
   if (!pane) return;
@@ -1752,7 +1757,8 @@ function startDividerDrag(event, node, splitEl) {
     const ratio = node.dir === "row"
       ? (moveEvent.clientX - rect.left) / rect.width
       : (moveEvent.clientY - rect.top) / rect.height;
-    node.ratio = Math.min(0.9, Math.max(0.1, ratio));
+    // A zero-size split gives 0/0: keep the old ratio rather than NaN.
+    if (Number.isFinite(ratio)) node.ratio = Math.min(0.9, Math.max(0.1, ratio));
     first.style.flex = `${node.ratio} 1 0`;
     second.style.flex = `${1 - node.ratio} 1 0`;
   };
@@ -1935,7 +1941,7 @@ function openItem(pane, item, element, options = {}) {
     else openInPane(pane, item.slug);
     return;
   }
-  STATE.blockById.set(String(item.id), item);
+  STATE.blockById.set(canvasKey(item), item);
   const target = element || PANES.paneEls.get(pane.id)?.querySelector(`[data-key="${CSS.escape(item.key)}"]`);
   if (target) showDetailView({ currentTarget: target });
 }
@@ -2877,7 +2883,7 @@ async function uploadFilesToChannel(channel, files, { message, ...hooks }) {
         hooks.processing?.(index);
         const position = hooks.position?.(index);
         const block = await arenaAPI.createBlock(url, channel.id, { position, title: file.name });
-        facts.push(connectionFact(block, channel, { id: null, position }));
+        facts.push(connectionFact(block, channel, { id: block.connection?.id ?? null, position }));
         hooks.created?.(index, block, position);
       } catch (error) {
         if (error.cancelled) hooks.cancelled?.(index);
@@ -2930,7 +2936,7 @@ async function addBlockToChannel(channel, value, { label = value, position } = {
     const block = await arenaAPI.createBlock(value, channel.id, { position });
     markSlugDirty(channel.slug);
     entry.commit({
-      ...additionSteps([connectionFact(block, channel, { id: null, position })]),
+      ...additionSteps([connectionFact(block, channel, { id: block.connection?.id ?? null, position })]),
       message: `Added to "${channelName(channel)}"`,
     });
     return block;
@@ -3298,8 +3304,10 @@ async function saveFieldEdit({ label, current, wanted, save, message }) {
 async function editItemFlow(item) {
   if (!requireWriteAccess()) return;
   if (item.kind === "channel") return editChannelFlow(null, item);
+  // What the server holds, not what's shown: an untitled link shows its
+  // source's title, and undo must put back "no title", not that.
   const current = {
-    title: item.title || "",
+    title: (item.ownTitle !== undefined ? item.ownTitle : item.title) || "",
     content: item.textMarkdown ?? item.textPlain ?? "",
     description: item.descriptionMarkdown ?? item.descriptionPlain ?? "",
     altText: item.altText || item.imageVersions?.altText || "",
@@ -3339,7 +3347,7 @@ async function editItemFlow(item) {
 function applyBlockEverywhere(key, updated) {
   applyItemUpdate(key, updated);
   if (STATE.layoutMode !== "file" && typeof rerenderViewBlock === "function") {
-    const block = STATE.blockById.get(String(updated.id));
+    const block = STATE.blockById.get(canvasKey(updated));
     if (block && itemKey(block) === key) rerenderViewBlock(block);
   }
 }
@@ -3359,9 +3367,7 @@ function applyItemUpdate(key, updated) {
       renderStorePanes(store, { bodyOnly: true });
     }
   });
-  // Blocks and channels have separate id ranges; blockById is keyed by the
-  // bare id, so check the kind too before merging.
-  const block = STATE.blockById.get(String(updated.id));
+  const block = STATE.blockById.get(canvasKey(updated));
   if (block && itemKey(block) === key) Object.assign(block, updated);
 }
 

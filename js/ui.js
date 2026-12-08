@@ -20,9 +20,12 @@ function sanitizeApiHtml(html) {
     [...element.attributes].forEach((attribute) => {
       const name = attribute.name.toLowerCase();
       const value = attribute.value.trim().toLowerCase().replace(/[\s\u0000-\u001f]/g, "");
-      if (name.startsWith("on") || name === "style" || name === "srcdoc" || name === "formaction") {
+      // id/name/class/data-* could clobber globals (<img name=getElementById>)
+      // or pass for the app's own elements (class="block").
+      if (name.startsWith("on") || name.startsWith("data-") || ["style", "srcdoc", "formaction", "id", "name", "class", "form"].includes(name)) {
         element.removeAttribute(attribute.name);
-      } else if (["href", "src", "xlink:href", "action"].includes(name) && /^(javascript|vbscript|data):/.test(value) && !/^data:image\//.test(value)) {
+      } else if (["href", "src", "xlink:href", "action"].includes(name) && /^(javascript|vbscript|data):/.test(value)
+        && !(name === "src" && element.tagName === "IMG" && /^data:image\//.test(value))) {
         element.removeAttribute(attribute.name);
       }
     });
@@ -36,6 +39,15 @@ function sanitizeApiHtml(html) {
 
 function setApiHtml(element, html) {
   element.replaceChildren(...sanitizeApiHtml(html).childNodes);
+}
+
+// decodeURIComponent that leaves a malformed escape as it is.
+function safeDecodeURIComponent(value) {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
 }
 
 // Plain text of an HTML field, without rendering it.
@@ -809,7 +821,7 @@ function bindCommentMentionLinks(body) {
       return;
     }
 
-    const userSlug = decodeURIComponent(match[1]);
+    const userSlug = safeDecodeURIComponent(match[1]);
     link.href = `#@${userSlug}`;
     link.addEventListener("click", (event) => {
       event.preventDefault();
@@ -1783,23 +1795,23 @@ function applySavedLayoutMode() {
   }
 }
 
-// Debounced write-through of STATE.cachedBlockPositions / block order to IndexedDB.
+// Debounced save of the canvas layout (positions and stacking order).
 function schedulePositionCacheSave(delay = 800) {
   clearTimeout(STATE._positionSaveTimeout);
-  STATE._positionSaveTimeout = setTimeout(() => {
-    STATE._positionSaveTimeout = null;
-    const slug = STATE.channelSlugs[0];
-    arenaDB
-      .getChannel(slug)
-      .then((cachedData) => {
-        if (cachedData) {
-          return arenaDB.saveChannel(slug, cachedData.data);
-        }
-      })
-      .catch((error) => {
-        console.error("Error updating block positions in cache:", error);
-      });
-  }, delay);
+  STATE._positionSaveTimeout = setTimeout(flushPositionCacheSave, delay);
+}
+
+// Save a pending layout now (before the canvas switches channel, so it lands
+// under the channel it belongs to).
+function flushPositionCacheSave() {
+  if (STATE._positionSaveTimeout == null) return;
+  clearTimeout(STATE._positionSaveTimeout);
+  STATE._positionSaveTimeout = null;
+  const slug = STATE.channelSlugs[0];
+  if (!slug || slug.startsWith("!") || !STATE.cachedBlockOrder.length) return;
+  arenaDB.saveLayout(slug, STATE.cachedBlockPositions, STATE.cachedBlockOrder).catch((error) => {
+    console.error("Error saving the canvas layout:", error);
+  });
 }
 
 // Initialize UI event listeners
@@ -1847,11 +1859,12 @@ function arrangeCanvasBlocks(place) {
 
 function tileBlocks() {
   arrangeCanvasBlocks((blocks) => {
-    const availableWidth = window.innerWidth - CANVAS_BLOCK_WIDTH;
-    const availableHeight = window.innerHeight - CANVAS_BLOCK_HEIGHT;
+    const availableWidth = Math.max(0, window.innerWidth - CANVAS_BLOCK_WIDTH);
+    const availableHeight = Math.max(0, window.innerHeight - CANVAS_BLOCK_HEIGHT);
 
     // A grid shaped like the screen; cells may overlap when blocks are many.
-    const columnsCount = Math.ceil(Math.sqrt(blocks.length * (availableWidth / availableHeight)));
+    // A window smaller than a block still gets a grid (a 1px area, not NaN).
+    const columnsCount = Math.max(1, Math.ceil(Math.sqrt(blocks.length * (Math.max(1, availableWidth) / Math.max(1, availableHeight)))));
     const rowsCount = Math.ceil(blocks.length / columnsCount);
     const xSpacing = availableWidth / (columnsCount - 1 || 1);
     const ySpacing = availableHeight / (rowsCount - 1 || 1);
@@ -1873,8 +1886,8 @@ function tileBlocks() {
 function shuffleBlocks() {
   arrangeCanvasBlocks((blocks) =>
     blocks.map(() => ({
-      x: Math.random() * (window.innerWidth - CANVAS_BLOCK_WIDTH),
-      y: Math.random() * (window.innerHeight - CANVAS_BLOCK_HEIGHT),
+      x: Math.random() * Math.max(0, window.innerWidth - CANVAS_BLOCK_WIDTH),
+      y: Math.random() * Math.max(0, window.innerHeight - CANVAS_BLOCK_HEIGHT),
       rotation: Math.random() * 20 - 10,
     })),
   );
@@ -1886,8 +1899,7 @@ function getFlowGapPixels() {
 }
 
 function getOrderedFlowBlocks() {
-  const blockMap = new Map(STATE.allFetchedBlocks.map((block) => [String(block.id), block]));
-  const orderedBlocks = STATE.cachedBlockOrder.map((id) => blockMap.get(String(id))).filter(Boolean);
+  const orderedBlocks = STATE.cachedBlockOrder.map((key) => STATE.blockById.get(key)).filter(Boolean);
 
   if (orderedBlocks.length > 0) {
     return orderedBlocks;
@@ -3127,18 +3139,7 @@ function handleFlowCanvasDoubleClick(event) {
     return;
   }
 
-  const target = {
-    dataset: {
-      blockId: String(block.id),
-    },
-    style: {
-      display: "",
-    },
-  };
-
-  showDetailView({
-    currentTarget: target,
-  });
+  showDetailView({ currentTarget: detailTargetFor(block) });
 }
 
 // Browsers don't reliably synthesize dblclick on a touch-action:none canvas,
@@ -3284,23 +3285,16 @@ function exitFlowMode(renderBlocksAfter = true) {
   }
 }
 
+// Put the loaded channel back on the canvas (cache hit, leaving flow): up
+// to the block limit at once on desktop, streamed on phones.
 function renderInitialBlocksForCurrentChannel() {
   clearRenderedBlocks();
-  STATE.visibleBlockIds = new Set();
-
-  const maxBlocks = isMobileDevice()
-    ? Math.min(CONFIG.blocksPerLoad, STATE.cachedBlockOrder.length || STATE.allFetchedBlocks.length)
-    : Math.min(CONFIG.maxBlocks || STATE.allFetchedBlocks.length, STATE.cachedBlockOrder.length || STATE.allFetchedBlocks.length);
-
-  const orderedIds = STATE.cachedBlockOrder.length > 0 ? STATE.cachedBlockOrder : STATE.allFetchedBlocks.map((block) => String(block.id));
-
-  const blocksToRender = orderedIds.slice(0, maxBlocks);
-  renderBlockBatch(blocksToRender);
-  STATE.currentlyDisplayedBlocks = blocksToRender.length;
-
-  if (isMobileDevice() && STATE.currentlyDisplayedBlocks < STATE.allFetchedBlocks.length) {
-    startBlockLoading();
-  }
+  stopBlockLoading();
+  const count = isMobileDevice() ? CONFIG.blocksPerLoad : CONFIG.maxBlocks;
+  const keys = STATE.cachedBlockOrder.slice(0, count);
+  keys.forEach((key) => placeBlock(STATE.blockById.get(key)));
+  STATE.currentlyDisplayedBlocks = keys.length;
+  if (keys.length < STATE.cachedBlockOrder.length && isMobileDevice()) startBlockLoading();
 }
 
 // Reset the transient layout state when switching channels. The persisted

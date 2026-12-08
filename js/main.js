@@ -1,43 +1,66 @@
+// The canvas model. Blocks and channels have separate id ranges, so a
+// channel's key carries its kind. STATE.cachedBlockOrder lists every loaded
+// item's key once, bottom of the stack first; the blocks on screen are always
+// its first STATE.currentlyDisplayedBlocks entries, in DOM order. Every change
+// to the order goes through the helpers below, which keep that true.
+function canvasKey(item) {
+  return item.kind === "channel" ? `channel:${item.id}` : String(item.id);
+}
+
+// Give new blocks a spot and a place at the end of the order; drop keys of
+// blocks that are gone (a cached order can be older than the data).
 function ensureBlockLayout(blocks) {
-  const viewport = {
-    width: window.innerWidth,
-    height: window.innerHeight,
-  };
-
-  const blockDimensions = {
-    width: 200,
-    height: 300,
-  };
-
-  const bounds = {
-    minX: 0,
-    minY: 0,
-    maxX: viewport.width - blockDimensions.width,
-    maxY: viewport.height - blockDimensions.height,
-  };
-
-  const orderedIds = new Set(STATE.cachedBlockOrder.map((id) => String(id)));
+  // Random spots fully inside the window (none when it's smaller than a block).
+  const maxX = Math.max(0, window.innerWidth - CANVAS_BLOCK_WIDTH);
+  const maxY = Math.max(0, window.innerHeight - CANVAS_BLOCK_HEIGHT);
+  const keys = new Set();
   blocks.forEach((block) => {
-    if (!STATE.cachedBlockPositions[block.id]) {
-      STATE.cachedBlockPositions[block.id] = {
-        x: bounds.minX + Math.random() * (bounds.maxX - bounds.minX),
-        y: bounds.minY + Math.random() * (bounds.maxY - bounds.minY),
+    const key = canvasKey(block);
+    keys.add(key);
+    if (!STATE.cachedBlockPositions[key]) {
+      STATE.cachedBlockPositions[key] = {
+        x: Math.random() * maxX,
+        y: Math.random() * maxY,
         rotation: Math.random() * 20 - 10,
       };
     }
-
-    const id = String(block.id);
-    if (!orderedIds.has(id)) {
-      STATE.cachedBlockOrder.push(id);
-      orderedIds.add(id);
-    }
   });
 
-  if (STATE.cachedBlockOrder.length === 0) {
-    STATE.cachedBlockOrder = blocks.map((block) => String(block.id));
-  } else {
-    STATE.cachedBlockOrder = STATE.cachedBlockOrder.map((id) => String(id));
-  }
+  const seen = new Set();
+  const order = [];
+  STATE.cachedBlockOrder.forEach((value) => {
+    const key = String(value);
+    if (keys.has(key) && !seen.has(key)) {
+      seen.add(key);
+      order.push(key);
+    }
+  });
+  blocks.forEach((block) => {
+    const key = canvasKey(block);
+    if (!seen.has(key)) {
+      seen.add(key);
+      order.push(key);
+    }
+  });
+  STATE.cachedBlockOrder = order;
+}
+
+// Put a shown block on top of the shown ones (the ones still to stream in
+// keep their place after it).
+function raiseInOrder(key) {
+  const order = STATE.cachedBlockOrder;
+  const index = order.indexOf(key);
+  if (index < 0 || index >= STATE.currentlyDisplayedBlocks) return;
+  order.splice(index, 1);
+  order.splice(STATE.currentlyDisplayedBlocks - 1, 0, key);
+}
+
+// Forget a block that left the channel.
+function forgetInOrder(key) {
+  const index = STATE.cachedBlockOrder.indexOf(key);
+  if (index < 0) return;
+  STATE.cachedBlockOrder.splice(index, 1);
+  if (index < STATE.currentlyDisplayedBlocks) STATE.currentlyDisplayedBlocks -= 1;
 }
 
 function clearRenderedBlocks() {
@@ -52,13 +75,11 @@ function clearRenderedBlocks() {
 // Render one block at its cached spot on the canvas.
 function placeBlock(block) {
   const blockElement = renderBlock(block);
-  const position = STATE.cachedBlockPositions[block.id];
+  const position = STATE.cachedBlockPositions[canvasKey(block)];
 
   if (position) {
     blockElement.style.transform = `translate(${position.x}px, ${position.y}px) rotate(${position.rotation}deg)`;
   }
-
-  STATE.visibleBlockIds.add(String(block.id));
 }
 
 // Canvas blocks stream in a frame at a time, as many per frame as fit in a
@@ -86,19 +107,6 @@ function startBlockLoading() {
 function stopBlockLoading() {
   if (STATE.loadFrameId !== null) cancelAnimationFrame(STATE.loadFrameId);
   STATE.loadFrameId = null;
-}
-
-function renderBlockBatch(blockIds) {
-  blockIds.forEach((blockId) => {
-    try {
-      const block = STATE.blockById.get(String(blockId));
-      if (block) {
-        placeBlock(block);
-      }
-    } catch (error) {
-      console.error("Error rendering block:", error);
-    }
-  });
 }
 
 // The loading overlay (progress bar + log) belongs to a canvas load in
@@ -261,7 +269,7 @@ function fetchBlocksForSlug(slug, onPrefix) {
 // Make `blocks` the canvas's data set (positions/order already chosen).
 function useBlocks(blocks) {
   STATE.allFetchedBlocks = blocks;
-  STATE.blockById = new Map(blocks.map((block) => [String(block.id), block]));
+  STATE.blockById = new Map(blocks.map((block) => [canvasKey(block), block]));
   ensureBlockLayout(blocks);
 }
 
@@ -280,13 +288,8 @@ async function updateChannel(newSlug, forceRefresh = false) {
     return;
   }
 
+  flushPositionCacheSave();
   resetTileButton();
-
-  if (STATE.memoryMonitorId) {
-    clearInterval(STATE.memoryMonitorId);
-    STATE.memoryMonitorId = null;
-  }
-
   clearRenderedBlocks();
   stopBlockLoading();
 
@@ -298,17 +301,24 @@ async function updateChannel(newSlug, forceRefresh = false) {
   STATE.currentlyDisplayedBlocks = 0;
   STATE.cachedBlockPositions = {};
   STATE.cachedBlockOrder = [];
-  STATE.visibleBlockIds = new Set();
 
   // The feed is personal and changes constantly, never serve it from cache.
   const cacheable = !newSlug.startsWith("!");
 
-  await withLoadingUI(async () => {
+  // Resolves false when the channel couldn't be shown.
+  return withLoadingUI(async () => {
     outputLog(`[Channel] Switching to: ${newSlug}`);
     if (!forceRefresh && cacheable && (await loadCachedChannel(newSlug))) {
-      return;
+      return true;
     }
-    await loadChannelFromApi(newSlug, cacheable);
+    // The contents expired or were never cached: the layout may still be
+    // there, so blocks reopen where they were left.
+    const layout = cacheable ? await arenaDB.getLayout(newSlug).catch(() => null) : null;
+    if (layout) {
+      STATE.cachedBlockPositions = layout.positions || {};
+      STATE.cachedBlockOrder = Array.isArray(layout.order) ? layout.order : [];
+    }
+    return loadChannelFromApi(newSlug, cacheable);
   });
 }
 
@@ -329,48 +339,17 @@ async function loadCachedChannel(slug) {
     outputLog(`[Cache] Loading data for ${slug}`);
 
     STATE.cachedBlockPositions = cachedData.positions || {};
-    STATE.cachedBlockOrder = Array.isArray(cachedData.order)
-      ? cachedData.order.map((id) => String(id))
-      : [];
+    STATE.cachedBlockOrder = Array.isArray(cachedData.order) ? cachedData.order : [];
     await setFetchedBlocks(cachedData.data);
 
-    if (getSavedLayoutMode() !== "canvas") {
-      // Flow draws from the data; no canvas blocks to build first.
-      outputLog(`[Cache] Loaded ${cachedData.data.length} blocks`);
-      applySavedLayoutMode();
-      return true;
-    } else if (isMobileDevice()) {
-      const initialBlocks = Math.min(
-        CONFIG.blocksPerLoad,
-        STATE.cachedBlockOrder.length,
-      );
-      renderBlockBatch(STATE.cachedBlockOrder.slice(0, initialBlocks));
-      STATE.currentlyDisplayedBlocks = initialBlocks;
-      startBlockLoading();
-    } else {
-      const maxBlocks = CONFIG.maxBlocks || STATE.cachedBlockOrder.length;
-      const blocksToRender = STATE.cachedBlockOrder.slice(0, maxBlocks);
-      renderBlockBatch(blocksToRender);
-
-      if (document.querySelectorAll(".block").length === 0) {
-        throw new Error("No blocks rendered from cache");
-      }
-
-      STATE.currentlyDisplayedBlocks = blocksToRender.length;
-    }
-
-    startMemoryMonitoring();
-    outputLog(
-      `[Cache] Successfully loaded ${STATE.currentlyDisplayedBlocks} blocks`,
-    );
+    // Flow and File draw from the data: no canvas blocks to build first.
+    if (getSavedLayoutMode() === "canvas") renderInitialBlocksForCurrentChannel();
+    outputLog(`[Cache] Loaded ${cachedData.data.length} blocks`);
     applySavedLayoutMode();
     return true;
   } catch (error) {
     console.error("Error loading from cache:", error);
     outputLog(`[Cache] Load failed: ${error.message}, falling back to API`);
-    // The API load lays the blocks out afresh.
-    STATE.cachedBlockPositions = {};
-    STATE.cachedBlockOrder = [];
     return false;
   }
 }
@@ -388,7 +367,7 @@ async function loadChannelFromApi(slug, cacheable) {
     : null;
   try {
     const blocks = await fetchBlocksForSlug(slug, streamBlocks);
-    if (token !== STATE.loadToken) return;
+    if (token !== STATE.loadToken) return false;
     if (!blocks || blocks.length === 0) {
       throw new Error(`No blocks found in channel: ${slug}`);
     }
@@ -399,6 +378,7 @@ async function loadChannelFromApi(slug, cacheable) {
       showToast({ message: "Some of this channel didn't load. Refresh to try again.", seconds: 6 });
     } else if (cacheable) {
       // Saved in the background: the first paint needn't wait for IndexedDB.
+      arenaDB.saveLayout(slug, STATE.cachedBlockPositions, STATE.cachedBlockOrder).catch(() => {});
       arenaDB.saveChannel(slug, blocks).catch((error) => {
         console.error("Failed to save to cache:", error);
         outputLog(
@@ -407,98 +387,16 @@ async function loadChannelFromApi(slug, cacheable) {
       });
     }
 
-    startMemoryMonitoring();
     startBlockLoading();
     applySavedLayoutMode();
     outputLog(`[API] Successfully loaded ${blocks.length} blocks`);
+    return true;
   } catch (error) {
     console.error("Error fetching blocks:", error);
     outputLog(`[Error] ${error.message}`);
     // The log is hidden next: say it where it's seen.
     showToast({ message: `Couldn't load "${slug}": ${error.message}`, seconds: 6 });
-  }
-}
-
-function startMemoryMonitoring() {
-  if (!isMobileDevice() || !window.performance || !window.performance.memory) {
-    return;
-  }
-
-  STATE.memoryMonitorId = setInterval(() => {
-    try {
-      if (
-        window.performance.memory &&
-        window.performance.memory.usedJSHeapSize >
-          window.performance.memory.jsHeapSizeLimit * 0.8
-      ) {
-        outputLog(
-          "[Memory Warning] High memory usage detected, cleaning up offscreen blocks",
-        );
-        cleanupOffscreenBlocks();
-      }
-    } catch (error) {
-      console.error("Error monitoring memory:", error);
-    }
-  }, CONFIG.memoryCheckInterval);
-}
-
-function cleanupOffscreenBlocks() {
-  // File mode previews live in scrolling lists, not on the canvas.
-  if (!isMobileDevice() || STATE.layoutMode === "file") {
-    return;
-  }
-
-  const viewport = {
-    left: window.scrollX,
-    top: window.scrollY,
-    right: window.scrollX + window.innerWidth,
-    bottom: window.scrollY + window.innerHeight,
-  };
-
-  const margin = 200;
-  const extendedViewport = {
-    left: viewport.left - margin,
-    top: viewport.top - margin,
-    right: viewport.right + margin,
-    bottom: viewport.bottom + margin,
-  };
-
-  const blocks = document.querySelectorAll(".block");
-  const blocksToRemove = [];
-
-  blocks.forEach((block) => {
-    const rect = block.getBoundingClientRect();
-    const blockCenter = {
-      x: rect.left + rect.width / 2,
-      y: rect.top + rect.height / 2,
-    };
-
-    if (
-      blockCenter.x < extendedViewport.left ||
-      blockCenter.x > extendedViewport.right ||
-      blockCenter.y < extendedViewport.top ||
-      blockCenter.y > extendedViewport.bottom
-    ) {
-      blocksToRemove.push({ element: block, id: block.dataset.blockId });
-    }
-  });
-
-  const maxToRemove = Math.min(blocksToRemove.length, 10);
-  if (maxToRemove > 0) {
-    outputLog(`[Memory Cleanup] Removing ${maxToRemove} offscreen blocks`);
-
-    for (let index = 0; index < maxToRemove; index += 1) {
-      const { element, id } = blocksToRemove[index];
-
-      if (element._imageObserver) {
-        element._imageObserver.disconnect();
-      }
-
-      element.remove();
-      if (id) {
-        STATE.visibleBlockIds.delete(String(id));
-      }
-    }
+    return false;
   }
 }
 
@@ -579,8 +477,7 @@ function loadMoreBlocks() {
 
   STATE.isLoading = true;
 
-  const isMobile = isMobileDevice();
-  const currentBlockCount = document.querySelectorAll(".block").length;
+  const currentBlockCount = STATE.currentlyDisplayedBlocks;
   const maxAllowedBlocks = CONFIG.userOverrideBlockLimit
     ? CONFIG.maxBlocksAfterOverride
     : CONFIG.maxBlocks;
@@ -604,37 +501,19 @@ function loadMoreBlocks() {
     return;
   }
 
-  const nextBatch = STATE.allFetchedBlocks.slice(
-    STATE.currentlyDisplayedBlocks,
-    STATE.currentlyDisplayedBlocks + CONFIG.blocksPerLoad,
-  );
+  const blocksToRender = STATE.cachedBlockOrder
+    .slice(STATE.currentlyDisplayedBlocks, STATE.currentlyDisplayedBlocks + CONFIG.blocksPerLoad)
+    .map((key) => STATE.blockById.get(key));
 
-  if (nextBatch.length === 0) {
+  if (blocksToRender.length === 0) {
     outputLog("[loadMoreBlocks] No more blocks to load.");
     STATE.isLoading = false;
     stopBlockLoading();
     return;
   }
 
-  let blocksToRender = nextBatch;
-  if (STATE.cachedBlockOrder.length > 0) {
-    const startIndex = STATE.currentlyDisplayedBlocks;
-    const endIndex = STATE.currentlyDisplayedBlocks + CONFIG.blocksPerLoad;
-
-    blocksToRender = STATE.cachedBlockOrder
-      .slice(startIndex, endIndex)
-      .filter((blockId) => !STATE.visibleBlockIds.has(String(blockId)))
-      .map((blockId) => STATE.blockById.get(String(blockId)))
-      .filter(Boolean);
-  }
-
   blocksToRender.forEach(placeBlock);
-
   STATE.currentlyDisplayedBlocks += blocksToRender.length;
-
-  if (isMobile && STATE.currentlyDisplayedBlocks > CONFIG.maxBlocks / 2) {
-    cleanupOffscreenBlocks();
-  }
 
   if (STATE.currentlyDisplayedBlocks >= STATE.allFetchedBlocks.length) {
     outputLog(
@@ -824,7 +703,7 @@ async function showDetailView(event) {
     }
   });
 
-  const block = STATE.blockById.get(String(blockId));
+  const block = STATE.blockById.get(blockId);
   if (!block) {
     console.error("Could not find block data:", blockId);
     return;
@@ -869,19 +748,6 @@ async function main() {
   } catch (error) {
     console.error("Error clearing old cache:", error);
   }
-
-  window.addEventListener("beforeunload", () => {
-    if (STATE.memoryMonitorId) {
-      clearInterval(STATE.memoryMonitorId);
-    }
-    stopBlockLoading();
-
-    document.querySelectorAll(".block").forEach((block) => {
-      if (block._imageObserver) {
-        block._imageObserver.disconnect();
-      }
-    });
-  });
 }
 
 main();

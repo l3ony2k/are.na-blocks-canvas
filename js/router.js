@@ -52,7 +52,9 @@ class Router {
 
       // updateChannel() owns the loading overlay: it shows it for a canvas
       // load and always hides it again (File mode panes show their own).
-      await updateChannel(slug, forceRefresh);
+      const shown = await updateChannel(slug, forceRefresh);
+      // A failed load isn't "current": asking for it again must retry.
+      if (shown === false && this.currentSlug === slug) this.currentSlug = null;
       refreshInputDisplay();
 
       // Special views (@user, !feed) have no channel behind them; the view

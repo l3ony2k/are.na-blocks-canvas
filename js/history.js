@@ -241,11 +241,27 @@ async function findConnectionId(fact) {
     const item = STATE.allFetchedBlocks.find(matches);
     if (item) return item.connection.id;
   }
-  for (let page = 1; page <= 3; page += 1) {
-    const result = await arenaAPI.getChannelContentsPage(fact.slug || fact.channelId, page, 100, "position_desc");
-    const item = result.data.find(matches);
+  // Ask Are.na: near the top (where new connections go), and around the
+  // position it was added at, however deep that is in the channel.
+  const channel = fact.slug || fact.channelId;
+  const searched = new Set();
+  const search = async (page) => {
+    if (page < 1 || searched.has(page)) return { item: null, meta: null };
+    searched.add(page);
+    const result = await arenaAPI.getChannelContentsPage(channel, page, 100, "position_desc");
+    return { item: result.data.find(matches), meta: result.meta };
+  };
+  const first = await search(1);
+  if (first.item) return first.item.connection.id;
+  const total = first.meta?.total_count ?? 0;
+  const pages = Math.ceil(total / 100);
+  const near = Number.isFinite(fact.position) && fact.position > 0
+    ? Math.floor((total - fact.position) / 100) + 1
+    : 1;
+  for (const page of [near, near - 1, near + 1, 2, 3]) {
+    if (page > pages) continue;
+    const { item } = await search(page);
     if (item) return item.connection.id;
-    if (!result.meta?.has_more_pages) break;
   }
   return null;
 }
@@ -263,7 +279,8 @@ function hideFactsLocally(facts) {
   if (STATE.layoutMode === "file") return;
   facts.forEach((fact) => {
     if (String(viewChannel()?.id) !== String(fact.channelId)) return;
-    const shown = STATE.allFetchedBlocks.find((block) => String(block.id) === String(fact.blockId));
+    const key = fact.type === "Channel" ? `channel:${fact.blockId}` : String(fact.blockId);
+    const shown = STATE.blockById.get(key);
     if (shown) dropBlockFromView(shown);
   });
 }

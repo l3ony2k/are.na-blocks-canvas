@@ -24,7 +24,7 @@ function reloadView() {
 // A target showDetailView() accepts for a block that has no DOM element
 // (flow mode draws on a canvas).
 function detailTargetFor(block) {
-  return { dataset: { blockId: String(block.id) }, style: { display: "" } };
+  return { dataset: { blockId: canvasKey(block) }, style: { display: "" } };
 }
 
 function findViewBlock(event) {
@@ -36,7 +36,7 @@ function findViewBlock(event) {
   }
   const element = event.target.closest("[data-block-id]");
   if (!element) return null;
-  const block = STATE.blockById.get(String(element.dataset.blockId));
+  const block = STATE.blockById.get(element.dataset.blockId);
   return block ? { block, element } : null;
 }
 
@@ -125,14 +125,16 @@ function rerenderViewBlock(block) {
   if (STATE.layoutMode === "flow") {
     rebuildFlowView();
   } else {
-    document.querySelectorAll(`.block[data-block-id="${CSS.escape(String(block.id))}"]`)
+    document.querySelectorAll(`.block[data-block-id="${CSS.escape(canvasKey(block))}"]`)
       .forEach((element) => bindBlockElement(element, block));
   }
 }
 
 function dropBlockFromView(block) {
-  const id = String(block.id);
-  STATE.allFetchedBlocks = STATE.allFetchedBlocks.filter((entry) => String(entry.id) !== id);
+  const id = canvasKey(block);
+  STATE.allFetchedBlocks = STATE.allFetchedBlocks.filter((entry) => canvasKey(entry) !== id);
+  STATE.blockById.delete(id);
+  forgetInOrder(id);
   const channel = viewChannel();
   if (Number.isFinite(channel?.counts?.contents)) channel.counts.contents -= 1;
   if (typeof updateChannelInputDisplay === "function") updateChannelInputDisplay();
@@ -143,7 +145,6 @@ function dropBlockFromView(block) {
       element._imageObserver?.disconnect();
       element.remove();
     });
-    STATE.visibleBlockIds?.delete(id);
   }
 }
 
@@ -325,7 +326,7 @@ function recordDetailSource(element, blockId) {
 
 function detailMenuFor(item) {
   const source = STATE.detailSource;
-  if (!source || source.blockId !== String(item.id)) return null;
+  if (!source || source.blockId !== canvasKey(item)) return null;
   const block = STATE.blockById.get(source.blockId) || item;
   const paneElement = source.element?.closest?.(".pane");
   if (paneElement && STATE.layoutMode === "file") {
