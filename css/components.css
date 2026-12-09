@@ -584,6 +584,30 @@
     font-size: 1rem;
 }
 
+/* About and Help: running text gets wider sides and no stray margin at the
+   top or bottom, so the spacing around it is even. */
+.detail-prose {
+    line-height: 1.6;
+    padding: 8px 14px;
+}
+
+.detail-prose > :first-child {
+    margin-top: 0;
+}
+
+.detail-prose > :last-child {
+    margin-bottom: 0;
+}
+
+.detail-prose h2 {
+    margin: 1.2em 0 0.4em;
+}
+
+.detail-prose ul {
+    margin: 0;
+    padding-left: 1.4em;
+}
+
 .detail-view-meta {
     background-color: var(--detail-meta-bg);
     border-top: 1px solid var(--internal-border);

@@ -1301,7 +1301,7 @@ function showAboutView() {
   });
 
   detailContent.innerHTML = `
-    <div style="line-height: 1.6;">
+    <div class="detail-prose">
       <p><i>Are.na Blocks Canvas</i> is a tool for visually browsing Are.na content. It provides a unique, interactive interface to explore, wander, and surf between channels.</p>
       <h2>What is Are.na?</h2>
       <p>Are.na is an interest-based social network where users can create and join various channels to share and discover content.</p>
@@ -1336,7 +1336,7 @@ function showHelpView() {
   });
 
   detailContent.innerHTML = `
-    <div style="line-height: 1.6;">
+    <div class="detail-prose">
       <h2>Getting around</h2>
       <ul>
         <li>Enter a channel slug and hit GO to load a channel</li>
