@@ -555,12 +555,15 @@ test('PANE-7: restoring a saved layout never throws and yields a well-formed tre
       const before = panesOf(parsed.root);
       const after = panesOf(g('PANES.root'));
       before.forEach((pane, i) => {
-        if (legacy[pane.sort]) assert.equal(after[i].sort, legacy[pane.sort]);
+        if (Object.hasOwn(legacy, pane.sort)) assert.equal(after[i].sort, legacy[pane.sort]);
       });
     },
   ), {
     numRuns: 3000,
-    examples: [[{ root: { type: 'split', id: 's9', dir: 'row', a: { type: 'pane', id: 'p1', slug: 42, back: [null] }, b: { type: 'pane', id: 'p2' } } }]],
+    examples: [[{ root: { type: 'split', id: 's9', dir: 'row', a: { type: 'pane', id: 'p1', slug: 42, back: [null] }, b: { type: 'pane', id: 'p2' } } }],
+      [{ root: { type: 'pane', id: 'p0', sort: 'toString' }, focusedId: 'p0' }],
+      [{ root: { type: 'pane', id: 'p0', sort: '__proto__' }, focusedId: 'p0' }],
+    ],
   });
   env.app.close();
 });

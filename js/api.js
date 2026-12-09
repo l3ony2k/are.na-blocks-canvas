@@ -335,7 +335,8 @@ const arenaAPI = (() => {
     };
   }
 
-  const KINDS = { Channel: 'channel', Text: 'text', Image: 'image', Link: 'link', Attachment: 'attachment', Embed: 'embed' };
+  // No prototype: an API type like "constructor" must not find Object's.
+  const KINDS = { __proto__: null, Channel: 'channel', Text: 'text', Image: 'image', Link: 'link', Attachment: 'attachment', Embed: 'embed' };
   const normalizeKind = (type) => KINDS[type] || 'unknown';
 
   function normalizeArenaItem(value) {

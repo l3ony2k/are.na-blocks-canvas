@@ -16,6 +16,12 @@ const API_HTML_BLOCKED = "script, style, iframe, object, embed, link, meta, base
 function sanitizeApiHtml(html) {
   const doc = new DOMParser().parseFromString(String(html || ""), "text/html");
   doc.body.querySelectorAll(API_HTML_BLOCKED).forEach((element) => element.remove());
+  // Comments show nothing, and one at the start would move out of <body> on
+  // the next parse (so sanitizing twice wouldn't give the same result).
+  const comments = doc.createTreeWalker(doc.body, NodeFilter.SHOW_COMMENT);
+  const found = [];
+  while (comments.nextNode()) found.push(comments.currentNode);
+  found.forEach((comment) => comment.remove());
   doc.body.querySelectorAll("*").forEach((element) => {
     [...element.attributes].forEach((attribute) => {
       const name = attribute.name.toLowerCase();
@@ -465,6 +471,7 @@ function openDetail({ title = null, arenaHref = "#" } = {}) {
 // status word, the text color class, the address bar class and the card
 // border class (shared with the canvas channel blocks).
 const CHANNEL_VISIBILITY = {
+  __proto__: null, // lookups take API values
   public: { label: "Public", status: "Open", textClass: "vis-public", inputClass: "channel-status-public", cardClass: "channel-vis-public" },
   private: { label: "Private", status: "Private", textClass: "vis-private", inputClass: "channel-status-private", cardClass: "channel-vis-private" },
   closed: { label: "Closed", status: "Closed", textClass: "vis-closed", inputClass: "channel-status-closed", cardClass: "channel-vis-closed" },
@@ -1738,7 +1745,7 @@ function setLayoutMode(mode) {
       // updateChannel() skips the router, which is what normally fetches the
       // channel info (a cached load doesn't); fill it so the top bar and the
       // right-click menu know which channel is open.
-      if (!STATE.currentChannelInfo && !slug.startsWith("@") && !slug.startsWith("!")) {
+      if (!STATE.currentChannelInfo && slugKind(slug) === "channel") {
         const info = await fetchChannelInfo(slug);
         if (info && STATE.channelSlugs[0] === slug) STATE.currentChannelInfo = info;
       }

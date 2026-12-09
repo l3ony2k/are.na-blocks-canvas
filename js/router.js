@@ -59,7 +59,7 @@ class Router {
 
       // Special views (@user, !feed) have no channel behind them; the view
       // loader fills STATE.currentChannelInfo itself.
-      if (slug.startsWith('@') || slug.startsWith('!')) {
+      if (slugKind(slug) !== 'channel') {
         if (slug.startsWith('@') && STATE.currentChannelInfo) {
           await remember(STATE.currentChannelInfo.title);
         }

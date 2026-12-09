@@ -73,18 +73,29 @@ function viewBlockMenu(block, element) {
     "-",
     // The writes are File mode's (panes.js); they drop a moved or removed
     // block from this view and reload it after a failure.
-    // The detail view has its own "+ Connect..." button.
-    { label: "connect to channel…", detail: false, action: () => pickAndTransfer([block], { source: channel, move: false }) },
-    { label: "move to channel…", disabled: !inChannel, action: () => pickAndTransfer([block], { source: channel, move: true }) },
-    { label: "remove from channel", danger: true, disabled: !inChannel, action: () => removeFromChannel([block], channel) },
+    ...transferMenuEntries([block], { source: channel, canChange: inChannel, remove: () => removeFromChannel([block], channel) }),
     "-",
-    { label: "view on are.na", detail: false, disabled: !block.arenaUrl, action: () => window.open(block.arenaUrl, "_blank", "noopener") },
-    {
-      label: "copy link",
-      keepsDetail: true,
-      disabled: !block.arenaUrl,
-      action: () => navigator.clipboard?.writeText(block.arenaUrl).then(() => showToast({ message: "Link copied", seconds: 2 })),
-    },
+    ...linkMenuEntries(block),
+  ];
+}
+
+// Shared by the canvas and File mode item menus. The detail view has its
+// own "+ Connect..." button.
+function transferMenuEntries(items, { source, canChange, remove }) {
+  const count = items.length === 1 ? "" : `${items.length} `;
+  return [
+    { label: `connect ${count}to channel…`, detail: false, action: () => pickAndTransfer(items, { source, move: false }) },
+    { label: `move ${count}to channel…`, disabled: !canChange, action: () => pickAndTransfer(items, { source, move: true }) },
+    { label: `remove ${count}from channel`, danger: true, disabled: !canChange, action: remove },
+  ];
+}
+
+// `item` is null when several are selected.
+function linkMenuEntries(item) {
+  const url = item?.arenaUrl;
+  return [
+    { label: "view on are.na", detail: false, disabled: !url, action: () => window.open(url, "_blank", "noopener") },
+    { label: "copy link", keepsDetail: true, disabled: !url, action: () => navigator.clipboard?.writeText(url).then(() => showToast({ message: "Link copied", seconds: 2 })) },
   ];
 }
 

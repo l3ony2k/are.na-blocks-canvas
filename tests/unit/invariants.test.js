@@ -192,3 +192,21 @@ test('setApiHtml renders exactly what sanitizeApiHtml gives, cache or not', () =
     }
   }), { numRuns: 300 });
 });
+
+// Lookup tables keyed by API or saved values only ever answer with their own
+// entries: "constructor", "__proto__" or "toString" find nothing.
+test('lookups keyed by outside values never reach Object.prototype', () => {
+  const app = loadApp();
+  const normalize = app.get('arenaAPI.normalizeArenaItem');
+  const cardClass = app.get('getChannelCardClass');
+  const label = app.get('getChannelVisibilityLabel');
+  const status = app.get('getChannelVisibilityStatus');
+  const anyKey = fc.oneof(fc.string(), fc.constantFrom('constructor', '__proto__', 'toString', 'hasOwnProperty', 'valueOf', 'Channel', 'public'));
+  fc.assert(fc.property(anyKey, (key) => {
+    assert.ok(['channel', 'text', 'image', 'link', 'attachment', 'embed', 'unknown'].includes(normalize({ id: 1, type: key }).kind));
+    assert.ok(['channel-vis-public', 'channel-vis-private', 'channel-vis-closed'].includes(cardClass(key)));
+    assert.equal(typeof label(key), 'string');
+    const s = status(key);
+    assert.ok(s === null || typeof s === 'string');
+  }), { numRuns: 500 });
+});

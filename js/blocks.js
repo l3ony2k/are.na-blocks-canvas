@@ -517,6 +517,7 @@ function renderTextBlock(element, block) {
 }
 
 const BLOCK_RENDERERS = {
+  __proto__: null,
   channel: renderChannelBlock,
   image: renderImageBlock,
   text: renderTextBlock,

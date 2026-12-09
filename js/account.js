@@ -464,8 +464,7 @@ async function loadRecentChannels(force = false) {
         .filter(
           (entry) =>
             entry.slug &&
-            !entry.slug.startsWith("@") &&
-            !entry.slug.startsWith("!"),
+            slugKind(entry.slug) === "channel",
         )
         .map((entry) => ({
           slug: entry.slug,
@@ -1045,7 +1044,7 @@ async function runRandomSurf() {
     }
 
     // Tier 3: the channel itself may live inside other channels.
-    if (!currentSlug.startsWith("@") && !currentSlug.startsWith("!")) {
+    if (slugKind(currentSlug) === "channel") {
       outputLog("[RandomSurf] checking where this channel itself lives...");
       try {
         const channelConnections = await arenaAPI.getChannelConnectionsPage(

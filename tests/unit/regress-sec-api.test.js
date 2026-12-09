@@ -182,7 +182,7 @@ test('SEC-3: sanitizeApiHtml strips active content, is idempotent, keeps plain t
     // is dropped before <body>, <noscript> moves out of tables.
     const lead = (s) => s.replace(/^[\t\n\f\r ]+/, '');
     if (!/noscript/.test(html)) assert.equal(lead(again.innerHTML), lead(serialized), 'idempotent');
-  }), { numRuns: 1000 });
+  }), { numRuns: 1000, examples: [['<link><object></object></link></ ']] });
   // Markup-free text comes through unchanged (bar the parser dropping
   // whitespace before <body>).
   const plainText = fc.string().filter((s) => !/[<&\r\0]/.test(s));

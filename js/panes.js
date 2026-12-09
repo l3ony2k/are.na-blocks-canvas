@@ -283,7 +283,9 @@ function loadSavedLayout() {
         delete node._cards;
         const isSlug = (value) => typeof value === "string" && value.length > 0;
         node.slug = isSlug(node.slug) ? node.slug : null;
-        node.sort = LEGACY_PANE_SORTS[node.sort] || (PANE_SORTS[node.sort] ? node.sort : "position");
+        // Own keys only: "toString" or "__proto__" would find the prototype's.
+        node.sort = Object.hasOwn(LEGACY_PANE_SORTS, node.sort) ? LEGACY_PANE_SORTS[node.sort]
+          : Object.hasOwn(PANE_SORTS, node.sort) ? node.sort : "position";
         node.view = node.view === "list" ? "list" : "grid";
         node.size = PANE_SIZES.includes(node.size) ? node.size : "medium";
         node.back = Array.isArray(node.back) ? node.back.filter(isSlug).slice(-20) : [];
@@ -3271,22 +3273,9 @@ function paneItemMenu(pane, card) {
     "-",
     // Dragging to another pane does this too; these work with one pane and on
     // touch screens, where there is nothing to drag onto.
-    // The detail view has its own "+ Connect..." button.
-    { label: single ? "connect to channel…" : `connect ${items.length} to channel…`, detail: false, action: () => pickAndTransfer(items, { source, move: false }) },
-    {
-      label: single ? "move to channel…" : `move ${items.length} to channel…`,
-      disabled: store.readOnly,
-      action: () => pickAndTransfer(items, { source, move: true }),
-    },
-    {
-      label: single ? "remove from channel" : `remove ${items.length} from channel`,
-      disabled: store.readOnly,
-      danger: true,
-      action: () => removeItems(pane, items),
-    },
+    ...transferMenuEntries(items, { source, canChange: !store.readOnly, remove: () => removeItems(pane, items) }),
     "-",
-    { label: "view on are.na", detail: false, disabled: !single, action: () => window.open(item.arenaUrl, "_blank", "noopener") },
-    { label: "copy link", keepsDetail: true, disabled: !single, action: () => navigator.clipboard?.writeText(item.arenaUrl).then(() => showToast({ message: "Link copied", seconds: 2 })) },
+    ...linkMenuEntries(single ? item : null),
   ].filter(Boolean);
 }
 

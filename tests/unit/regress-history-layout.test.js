@@ -319,7 +319,7 @@ test('DET-5: detail-view buttons are exactly the enabled entries meant for it, w
           single && canEdit && 'edit…',
           !readOnly && `move${many} to channel…`,
           !readOnly && `remove${many} from channel`,
-          single && 'copy link',
+          single && items[0].arenaUrl && 'copy link',
         ].filter(Boolean);
       } else {
         STATE.layoutMode = 'canvas';
