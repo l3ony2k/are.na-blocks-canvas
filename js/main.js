@@ -64,12 +64,7 @@ function forgetInOrder(key) {
 }
 
 function clearRenderedBlocks() {
-  document.querySelectorAll(".block").forEach((block) => {
-    if (block._imageObserver) {
-      block._imageObserver.disconnect();
-    }
-    block.remove();
-  });
+  document.querySelectorAll(".block").forEach(removeBlockElement);
 }
 
 // Render one block at its cached spot on the canvas.

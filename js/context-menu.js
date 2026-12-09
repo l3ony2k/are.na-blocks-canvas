@@ -139,10 +139,7 @@ function dropBlockFromView(block) {
   if (STATE.layoutMode === "flow") {
     rebuildFlowView();
   } else {
-    document.querySelectorAll(`.block[data-block-id="${CSS.escape(id)}"]`).forEach((element) => {
-      element._imageObserver?.disconnect();
-      element.remove();
-    });
+    document.querySelectorAll(`.block[data-block-id="${CSS.escape(id)}"]`).forEach(removeBlockElement);
   }
 }
 
