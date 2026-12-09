@@ -871,6 +871,37 @@ function appendChannelRow(row, channel, time, [titleClass, countClass]) {
   row.append(title, paneEl("span", countClass, parts.join(" · ")));
 }
 
+// One "your channels" / "following" / "recent" group of a channel list, for
+// the top bar's dropdown and the pane suggestions. `onRow` wires each row.
+function renderChannelGroup(container, label, cache, { filter = "", failed = false, excludeSlug = null, emptyText = "nothing here yet", loadMore = null, onRow }) {
+  container.appendChild(paneEl("div", "channel-dropdown-header", label));
+  if (!cache || (cache.loading && !cache.items?.length)) {
+    container.appendChild(paneEl("div", "channel-dropdown-hint", failed ? "couldn't load" : "loading..."));
+    return;
+  }
+  const channels = filterChannels(cache.items || [], filter)
+    .filter((channel) => excludeSlug == null || String(channel.slug || channel.id) !== String(excludeSlug));
+  if (!channels.length) {
+    container.appendChild(paneEl("div", "channel-dropdown-hint", filter ? "no matches" : emptyText));
+  }
+  channels.forEach((channel) => {
+    const row = paneEl("button", "channel-dropdown-item");
+    row.type = "button";
+    row.dataset.slug = channel.slug || String(channel.id);
+    appendChannelRow(row, channel, label === "recent" ? channel.visitedAt : null, ["channel-dropdown-title", "channel-dropdown-count"]);
+    onRow(row);
+    container.appendChild(row);
+  });
+  if (loadMore && cache.meta?.has_more_pages) {
+    const more = paneEl("button", "channel-dropdown-load-more",
+      cache.loading ? "loading..." : `load more (${cache.items.length}/${cache.meta.total_count})`);
+    more.type = "button";
+    more.disabled = Boolean(cache.loading);
+    more.addEventListener("click", loadMore);
+    container.appendChild(more);
+  }
+}
+
 function attachChannelSuggest(input, { openOnFocus = false, onPick }) {
   let dropdown = null;
   let filterActive = false;
@@ -904,28 +935,11 @@ function attachChannelSuggest(input, { openOnFocus = false, onPick }) {
       groups.push(["your channels", STATE.myChannels], ["following", STATE.followingChannels]);
     }
     groups.push(["recent", STATE.recentChannels]);
-    groups.forEach(([label, cache]) => {
-      dropdown.appendChild(paneEl("div", "channel-dropdown-header", label));
-      if (!cache || (cache.loading && !cache.items?.length)) {
-        const text = !cache && settled ? "couldn't load" : "loading...";
-        dropdown.appendChild(paneEl("div", "channel-dropdown-hint", text));
-        return;
-      }
-      const channels = (cache.items || []).filter((channel) => !filter
-        || (channel.title || "").toLowerCase().includes(filter)
-        || (channel.slug || "").toLowerCase().includes(filter));
-      if (!channels.length) {
-        dropdown.appendChild(paneEl("div", "channel-dropdown-hint", filter ? "no matches" : "nothing here yet"));
-      }
-      channels.forEach((channel) => {
-        const row = paneEl("button", "channel-dropdown-item");
-        row.type = "button";
-        row.dataset.slug = channel.slug || String(channel.id);
-        appendChannelRow(row, channel, label === "recent" ? channel.visitedAt : null, ["channel-dropdown-title", "channel-dropdown-count"]);
-        row.addEventListener("click", () => pick(row.dataset.slug));
-        dropdown.appendChild(row);
-      });
-    });
+    groups.forEach(([label, cache]) => renderChannelGroup(dropdown, label, cache, {
+      filter,
+      failed: !cache && settled,
+      onRow: (row) => row.addEventListener("click", () => pick(row.dataset.slug)),
+    }));
   };
 
   const open = () => {

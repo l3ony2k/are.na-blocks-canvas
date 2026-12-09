@@ -718,67 +718,16 @@ function filterChannels(items, filter) {
   );
 }
 
-function renderDropdownGroup(
-  dropdown,
-  label,
-  cache,
-  filter,
-  loadMore,
-  options = {},
-) {
-  const header = document.createElement("div");
-  header.className = "channel-dropdown-header";
-  header.textContent = label;
-  dropdown.appendChild(header);
-
-  if (!cache || (cache.loading && cache.items.length === 0)) {
-    dropdown.appendChild(makeDropdownHint("loading..."));
-    return;
-  }
-
-  const filtered = filterChannels(cache.items, filter).filter(
-    (channel) =>
-      !options.excludeCurrent ||
-      String(channel.slug || channel.id) !== String(STATE.channelSlugs[0]),
-  );
-  if (filtered.length === 0) {
-    dropdown.appendChild(
-      makeDropdownHint(
-        filter ? "no matches" : options.emptyText || "nothing here yet",
-      ),
-    );
-  }
-
-  filtered.forEach((channel) => {
-    const row = document.createElement("button");
-    row.type = "button";
-    row.className = "channel-dropdown-item";
-    row.dataset.slug = channel.slug || String(channel.id);
-
-    const title = document.createElement("span");
-    title.className = "channel-dropdown-title";
-    const visibilityClass = getVisibilityClass(channel.visibility);
-    if (visibilityClass) {
-      title.classList.add(visibilityClass);
-    }
-    title.textContent = channel.title || channel.slug || "Untitled Channel";
-
-    const count = document.createElement("span");
-    count.className = "channel-dropdown-count";
-    const countParts = [];
-    if (channel.counts?.contents != null) {
-      countParts.push(`${channel.counts.contents} blocks`);
-    }
-    if (options.showVisitedAt && channel.visitedAt) {
-      countParts.push(formatRelativeTime(channel.visitedAt));
-    }
-    count.textContent = countParts.join(" · ");
-
-    row.appendChild(title);
-    row.appendChild(count);
+function renderChannelDropdown() {
+  const dropdown = document.getElementById("channel-dropdown");
+  dropdown.replaceChildren();
+  STATE._dropdownActiveIndex = -1;
+  const input = document.getElementById("channel-slug-input");
+  const filter = STATE._dropdownFilterActive ? input.value.trim().toLowerCase() : "";
+  const onRow = (row) => {
     const leaveDropdown = () => {
       hideChannelDropdown();
-      document.getElementById("channel-slug-input").blur();
+      input.blur();
       return row.dataset.slug;
     };
     row.addEventListener("click", (event) => {
@@ -788,60 +737,17 @@ function renderDropdownGroup(
       else router.navigate(slug, true, false);
     });
     bindMiddleClickNewPane(row, leaveDropdown);
-    dropdown.appendChild(row);
-  });
-
-  if (cache.meta?.has_more_pages && typeof loadMore === "function") {
-    const loadMoreButton = document.createElement("button");
-    loadMoreButton.type = "button";
-    loadMoreButton.className = "channel-dropdown-load-more";
-    loadMoreButton.textContent = cache.loading
-      ? "loading..."
-      : `load more (${cache.items.length}/${cache.meta.total_count})`;
-    loadMoreButton.disabled = Boolean(cache.loading);
-    loadMoreButton.addEventListener("click", loadMore);
-    dropdown.appendChild(loadMoreButton);
-  }
-}
-
-function renderChannelDropdown() {
-  const dropdown = document.getElementById("channel-dropdown");
-  dropdown.replaceChildren();
-  STATE._dropdownActiveIndex = -1;
-
-  const input = document.getElementById("channel-slug-input");
-  const filter = STATE._dropdownFilterActive
-    ? input.value.trim().toLowerCase()
-    : "";
-
+  };
   if (isLoggedIn()) {
-    renderDropdownGroup(dropdown, "your channels", STATE.myChannels, filter, () =>
-      loadMoreChannelGroup("myChannels"),
-    );
-    renderDropdownGroup(dropdown, "following", STATE.followingChannels, filter, () =>
-      loadMoreChannelGroup("followingChannels"),
-    );
+    renderChannelGroup(dropdown, "your channels", STATE.myChannels, { filter, onRow, loadMore: () => loadMoreChannelGroup("myChannels") });
+    renderChannelGroup(dropdown, "following", STATE.followingChannels, { filter, onRow, loadMore: () => loadMoreChannelGroup("followingChannels") });
   }
-
-  renderDropdownGroup(
-    dropdown,
-    "recent",
-    STATE.recentChannels,
+  renderChannelGroup(dropdown, "recent", STATE.recentChannels, {
     filter,
-    null,
-    {
-      emptyText: "no recently surfed channels",
-      showVisitedAt: true,
-      excludeCurrent: true,
-    },
-  );
-}
-
-function makeDropdownHint(text) {
-  const hint = document.createElement("div");
-  hint.className = "channel-dropdown-hint";
-  hint.textContent = text;
-  return hint;
+    onRow,
+    emptyText: "no recently surfed channels",
+    excludeSlug: STATE.channelSlugs[0],
+  });
 }
 
 // ---------------------------------------------------------------------------
