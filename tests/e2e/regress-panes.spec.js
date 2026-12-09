@@ -223,3 +223,31 @@ test('XFER-1: dragging blocks onto their own channel\'s card says so and makes n
   expect(writes(arena)).toEqual([]);
   await expect(page.locator('.pane[data-pane-id="p1"] .pane-card')).toHaveCount(4);
 });
+
+test('DRAG-1: Alt pressed while a drag auto-scrolls keeps it a move', async ({ page, arena }) => {
+  arena.seedChannel('src', 3, { kinds: ['Text'], owner: 'tester' });
+  arena.seedChannel('dest', 80, { kinds: ['Text'], owner: 'tester' });
+  await login(page);
+  await fileMode(page, { root: split('s3', 'row', pane('p1', 'src'), pane('p2', 'dest')), focusedId: 'p1' });
+  await page.goto('/#src');
+  const source = page.locator('.pane[data-pane-id="p1"] .pane-card').first();
+  await expect(source).toBeVisible();
+  await expect(page.locator('.pane[data-pane-id="p2"] .pane-card').first()).toBeVisible();
+  await loggedIn(page);
+  const from = await source.boundingBox();
+  const body = await page.locator('.pane[data-pane-id="p2"] .pane-body').boundingBox();
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await page.mouse.down();
+  // Just inside the bottom edge: the target pane auto-scrolls under a still pointer.
+  await page.mouse.move(body.x + body.width / 2, body.y + body.height - 6, { steps: 10 });
+  await expect(page.locator('.pane-ghost-badge')).toContainText('connect');
+  await page.keyboard.down('Alt');
+  await expect(page.locator('.pane-ghost-badge')).toContainText('move');
+  const scrolled = await page.locator('.pane[data-pane-id="p2"] .pane-body').evaluate((el) => el.scrollTop);
+  await expect.poll(() => page.locator('.pane[data-pane-id="p2"] .pane-body').evaluate((el) => el.scrollTop)).toBeGreaterThan(scrolled + 30);
+  await expect(page.locator('.pane-ghost-badge'), 'still a move after auto-scroll ticks').toContainText('move');
+  await page.keyboard.up('Alt');
+  await expect(page.locator('.pane-ghost-badge')).toContainText('connect');
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+});

@@ -2299,7 +2299,7 @@ function updateAutoScroll(event, body) {
       const drag = PANES.drag;
       // Keep the target (or the selection box) tracking content that
       // scrolls under a pointer held still.
-      if (drag.type === "block" && drag.lastEvent) updateBlockDropTarget(drag.lastEvent);
+      if (drag.type === "block" && drag.lastEvent) refreshBlockDropTarget(drag);
       else if (drag.type === "marquee" && drag.lastEvent) updateMarquee(drag.lastEvent);
       PANES.autoScrollFrame = requestAnimationFrame(tick);
     };
@@ -3567,7 +3567,8 @@ function handlePanesKeydown(event) {
 
   const drag = PANES.drag;
   if (drag?.type === "block" && event.key === "Alt" && drag.lastEvent) {
-    updateBlockDropTarget({ clientX: drag.lastEvent.clientX, clientY: drag.lastEvent.clientY, altKey: true });
+    drag.altKey = true;
+    refreshBlockDropTarget(drag);
     return;
   }
 
@@ -3643,8 +3644,16 @@ function handlePanesKeydown(event) {
 function handlePanesKeyup(event) {
   const drag = PANES.drag;
   if (drag?.type === "block" && event.key === "Alt" && drag.lastEvent) {
-    updateBlockDropTarget({ clientX: drag.lastEvent.clientX, clientY: drag.lastEvent.clientY, altKey: false });
+    drag.altKey = false;
+    refreshBlockDropTarget(drag);
   }
+}
+
+// Re-aim a block drag at the last pointer position with Alt as it is now
+// (pressed or released since that event, or during auto-scroll).
+function refreshBlockDropTarget(drag) {
+  const { clientX, clientY } = drag.lastEvent;
+  updateBlockDropTarget({ clientX, clientY, altKey: Boolean(drag.altKey) });
 }
 
 function moveSelectionWithArrow(pane, event) {
