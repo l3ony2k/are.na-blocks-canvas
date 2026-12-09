@@ -13,18 +13,6 @@
   flex-direction: column;
 }
 
-#layout-mode-menu button {
-  width: 100%;
-  padding: 6px 8px;
-  color: var(--text-color);
-  background: none;
-  border: none;
-  font: inherit;
-  font-size: 14px;
-  text-align: left;
-  cursor: pointer;
-}
-
 #layout-mode-menu button:hover:not(:disabled) {
   background: var(--button-hover);
 }
@@ -57,14 +45,11 @@
   padding: 0 5px;
   color: var(--text-color);
   background: var(--button-bg);
-  border: 1px solid var(--block-border);
+  border: 1px solid var(--control-border);
   border-radius: 0;
   font: inherit;
   font-size: 14px;
   white-space: nowrap;
-}
-
-.file-toolbar button {
   cursor: pointer;
 }
 
@@ -468,23 +453,11 @@
 .file-table td:nth-child(4),
 .file-table th:nth-child(4),
 .file-table td:nth-child(5),
-.file-table th:nth-child(5) { max-width: 24ch; }
+.file-table th:nth-child(5),
 .file-table td:nth-child(6),
 .file-table th:nth-child(6) { max-width: 24ch; }
 .file-table td:nth-child(7),
 .file-table th:nth-child(7) { max-width: 12ch; }
-
-:root:not([data-theme="dark"]):not([data-theme="system"])
-  .file-toolbar button {
-  border-color: var(--internal-border);
-}
-
-@media (prefers-color-scheme: light) {
-  :root[data-theme="system"]
-    .file-toolbar button {
-    border-color: var(--internal-border);
-  }
-}
 
 @media (max-width: 768px) {
   .file-toolbar button {

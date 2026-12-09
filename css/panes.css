@@ -201,29 +201,7 @@ body.pane-moving * {
   opacity: 0.55;
 }
 
-.pane-title-name {
-  min-width: 0;
-  overflow: hidden;
-  font-weight: bold;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.pane-title-meta {
-  flex-shrink: 1;
-  min-width: 0;
-  overflow: hidden;
-  font-size: 10px;
-  opacity: 0.65;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.pane-title-meta::before {
-  content: "·";
-  margin-right: 8px;
-}
-
+/* .pane-title-name / -meta share #channel-title-*'s rules (components.css). */
 .pane-header .pane-title-public {
   color: color-mix(in srgb, var(--vis-public-color) 70%, var(--text-color));
 }
@@ -605,12 +583,6 @@ body.pane-dragging * {
   white-space: nowrap;
 }
 
-.pane-picker-count {
-  flex-shrink: 0;
-  font-size: 11px;
-  opacity: 0.5;
-}
-
 /* Base look shared with .channel-dropdown-header (components.css). */
 .pane-picker-heading {
   z-index: 1;
@@ -754,6 +726,7 @@ body.pane-dragging * {
   font-size: 14px;
 }
 
+#layout-mode-menu button,
 .pane-menu button {
   width: 100%;
   padding: 6px 8px;
@@ -781,6 +754,7 @@ body.pane-dragging * {
   color: var(--vis-private-color);
 }
 
+#layout-mode-menu .layout-mode-separator,
 .pane-menu-separator {
   height: 1px;
   background: var(--internal-border);
@@ -909,7 +883,6 @@ body.pane-dragging * {
     padding: 0;
   }
 
-  #pane-workspace > .pane-split,
   #pane-workspace .pane-split {
     display: contents;
   }

@@ -276,13 +276,6 @@ body.flow-dragging #flow-gif-layer {
     background-color: var(--block-bg);
 }
 
-#channel-detail-actions {
-    display: flex;
-    align-items: stretch;
-    flex-wrap: wrap;
-    gap: 8px;
-}
-
 #channel-description {
     margin-bottom: 15px;
     line-height: 1.4;
