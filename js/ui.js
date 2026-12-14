@@ -1533,7 +1533,7 @@ function showHelpView() {
         <li><b>share this view</b> in the ✶✶ menu has <b>copy link</b>, <b>copy iframe embed code</b> and <b>preview embed</b></li>
         <li>Opening a shared link shows its view in that tab only and doesn't change your saved mode or layout. A shared File layout opens at most 4 panes; <b>keep this layout</b> in the notice makes it yours, <b>restore mine</b> brings yours back</li>
         <li>An embed (a link with <b>&amp;embed</b>) is read only and shows one channel: no login, address field, surfing or editing, and nothing is saved. Its ↗ button and the ✶✶ menu open the full view in a new tab, and so does clicking another channel</li>
-        <li>An embed is built to load fast: it shows a big channel's newest 100 blocks (300 in flow), and <b>see all ↗</b> in the corner opens the rest</li>
+        <li>An embed is built to load fast: it shows a big channel's latest 100 blocks (300 in flow), and the <b>see all ↗</b> button in the corner opens the rest</li>
       </ul>
       <h2>Logging in</h2>
       <ul>

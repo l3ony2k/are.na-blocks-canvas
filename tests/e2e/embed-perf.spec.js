@@ -32,9 +32,9 @@ test('a canvas embed fetches one page of the newest blocks, loads no deferred co
   expect([...shown].sort()).toEqual([...newest].sort());
   expect(shown.at(-1)).toBe(newest[0]);
 
-  const note = page.locator('#embed-shown-note');
-  await expect(note).toHaveText('newest 100 of 250 · see all ↗');
-  const [popup] = await Promise.all([page.waitForEvent('popup'), note.click()]);
+  await expect(page.locator('#embed-shown-note .embed-shown-count')).toHaveText('latest 100 of 250');
+  const seeAll = page.getByRole('button', { name: 'see all ↗' });
+  const [popup] = await Promise.all([page.waitForEvent('popup'), seeAll.click()]);
   expect(popup.url()).toMatch(/#big\?mode=canvas$/);
   expect(raw.slug).toBe('big');
 });
@@ -113,7 +113,7 @@ test('a flow embed stops at its limit', async ({ page, arena }) => {
   await expect.poll(() => page.evaluate(() => STATE.flow?.pattern.columns.reduce((n, c) => n + c.items.length, 0) ?? 0)).toBe(300);
   await page.waitForTimeout(300);
   expect(contentPages(urls)).toHaveLength(3);
-  await expect(page.locator('#embed-shown-note')).toHaveText('newest 300 of 450 · see all ↗');
+  await expect(page.locator('#embed-shown-note .embed-shown-count')).toHaveText('latest 300 of 450');
 });
 
 test.describe('canvas images', () => {

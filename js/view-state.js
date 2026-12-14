@@ -367,14 +367,19 @@ function updateEmbedShownNote() {
     return;
   }
   if (!note) {
-    note = document.createElement("button");
-    note.type = "button";
+    note = document.createElement("div");
     note.id = "embed-shown-note";
-    note.addEventListener("click", () => openInFullApp());
+    const label = document.createElement("span");
+    label.className = "embed-shown-count";
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = "see all ↗";
+    button.title = "Open the whole channel in Are.na Blocks Canvas";
+    button.addEventListener("click", () => openInFullApp());
+    note.append(label, button);
     document.body.appendChild(note);
   }
-  note.textContent = `newest ${shown.shown} of ${shown.total} · see all ↗`;
-  note.title = "Open the whole channel in Are.na Blocks Canvas";
+  note.querySelector(".embed-shown-count").textContent = `latest ${shown.shown} of ${shown.total}`;
 }
 
 function initEmbedHeader() {

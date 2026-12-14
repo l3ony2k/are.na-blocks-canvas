@@ -1361,23 +1361,36 @@ a.detail-action-button:hover {
     cursor: default;
 }
 
-/* "newest 100 of 288 · see all ↗": an embed of a big channel shows only its
+/* "latest 100 of 288 [see all ↗]": an embed of a big channel shows only its
    newest blocks (CONFIG.embedMaxBlocks). */
 #embed-shown-note {
     position: fixed;
     right: 10px;
     bottom: 10px;
     z-index: 50;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 11px;
+}
+
+.embed-shown-count {
+    padding: 2px 6px;
+    background-color: var(--bg-color);
+    color: var(--text-color);
+    opacity: 0.8;
+}
+
+#embed-shown-note button {
     padding: 3px 8px;
     background-color: var(--block-bg);
     border: 1px solid var(--control-border);
     color: var(--text-color);
     font: inherit;
-    font-size: 11px;
     cursor: pointer;
 }
 
-#embed-shown-note:hover {
+#embed-shown-note button:hover {
     background-color: var(--button-hover);
 }
 
