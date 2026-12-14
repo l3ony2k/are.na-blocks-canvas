@@ -183,6 +183,10 @@ function freshConnection(position = null) {
 }
 
 function requireWriteAccess() {
+  if (IS_EMBED) {
+    showEmbedReadOnlyNotice();
+    return false;
+  }
   if (signedIn()) return true;
   showToast({
     message: "Log in with a write-scope token to change channels",
@@ -205,8 +209,8 @@ function markSlugDirty(slug) {
 
 // New panes start from the last File view settings (grid/list and size).
 function createPaneNode(slug = null) {
-  const view = localStorage.getItem("fileView") === "list" ? "list" : "grid";
-  const size = localStorage.getItem(view === "list" ? "fileListSize" : "fileGridSize");
+  const view = prefGet("fileView") === "list" ? "list" : "grid";
+  const size = prefGet(view === "list" ? "fileListSize" : "fileGridSize");
   return {
     type: "pane",
     id: `p${PANES.nextId++}`,
@@ -274,7 +278,7 @@ function focusedPane() {
 
 function loadSavedLayout() {
   try {
-    const saved = JSON.parse(localStorage.getItem(PANES_LAYOUT_KEY) || "null");
+    const saved = JSON.parse(prefGet(PANES_LAYOUT_KEY) || "null");
     if (!saved?.root) return false;
     let maxId = 0;
     const valid = (node) => {
@@ -319,13 +323,14 @@ function serializeLayout() {
   );
 }
 
+// A layout opened from a link stays this tab's until it's kept: closing the
+// tab mustn't replace the visitor's own panes with someone else's.
 function saveLayoutNow() {
   clearTimeout(PANES.saveTimer);
-  try {
-    localStorage.setItem(PANES_LAYOUT_KEY, serializeLayout());
-  } catch (error) {
-    console.warn("Failed to save pane layout:", error);
-  }
+  if (!PANES.root) return;
+  if (PANES.linkedLayout) VIEW_SESSION.set(PANES_LAYOUT_KEY, serializeLayout());
+  else prefSet(PANES_LAYOUT_KEY, serializeLayout());
+  if (PANES.active) syncViewUrl();
 }
 
 function saveLayout() {
@@ -729,6 +734,7 @@ function buildPaneWindowGroup(pane) {
 // Focus the pane and hand its address to the top bar's channel field (with
 // its channel dropdown); what's entered there opens in this pane.
 function editPaneAddress(pane) {
+  if (IS_EMBED) return;
   setFocusedPane(pane.id);
   activateChannelInput();
 }
@@ -830,8 +836,8 @@ function setPaneView(pane, { view = pane.view, size = pane.size }) {
   pane.view = view;
   pane.size = size;
   // New panes open with the last choice.
-  localStorage.setItem("fileView", view);
-  localStorage.setItem(view === "list" ? "fileListSize" : "fileGridSize", size);
+  prefSet("fileView", view);
+  prefSet(view === "list" ? "fileListSize" : "fileGridSize", size);
   saveLayout();
   renderPaneToolbar(pane);
   renderPaneBody(pane);
@@ -1522,9 +1528,7 @@ function syncHeaderWithFocusedPane() {
   STATE.channelSlugs = [pane.slug];
   STATE.currentChannelInfo = store?.info || { title: pane.slug };
   router.currentSlug = pane.slug;
-  if (window.location.hash.slice(1) !== pane.slug) {
-    history.replaceState({ slug: pane.slug }, "", `#${pane.slug}`);
-  }
+  syncViewUrl();
   document.title = `${store?.info?.title || pane.slug} | are.na blocks canvas`;
   const input = document.getElementById("channel-slug-input");
   if (input) input.value = pane.slug;
@@ -1545,6 +1549,11 @@ function rememberPaneSlug(pane) {
 
 function openInPane(pane, slug, options = {}) {
   if (!pane || !slug) return;
+  // An embed's panes stay as linked; other channels open in the full app.
+  if (IS_EMBED && pane.slug !== slug) {
+    openInFullApp(slug);
+    return;
+  }
   if (pane.slug === slug && !options.force) {
     renderPane(pane);
     return;
@@ -1563,7 +1572,7 @@ function openInPane(pane, slug, options = {}) {
   renderPaneTabs();
   saveLayout();
   if (pane.id === PANES.focusedId) syncHeaderWithFocusedPane();
-  if (kind === "channel") {
+  if (kind === "channel" && !IS_EMBED) {
     arenaDB.addToHistory(slug, store.info?.title || slug, store.info || null).catch(() => {});
   }
 }
@@ -1674,6 +1683,10 @@ function flashPane(paneId) {
 function openInNewPane(slug, { from = null, like = null, announce = null } = {}) {
   if (!slug) return null;
   slug = String(slug);
+  if (IS_EMBED) {
+    openInFullApp(slug);
+    return null;
+  }
   if (!PANES.active) {
     router.navigate(slug, true, false);
     return null;
@@ -1874,7 +1887,8 @@ function selectedItems(pane) {
 // ---------------------------------------------------------------------------
 
 function handleBodyPointerDown(event, paneId) {
-  if (event.button !== 0 || isTypingTarget(event.target) || event.target.closest("button")) return;
+  // An embed has nothing to select or drag: no writes.
+  if (IS_EMBED || event.button !== 0 || isTypingTarget(event.target) || event.target.closest("button")) return;
   const pane = getPane(paneId);
   if (!pane?.slug) return;
   const card = event.target.closest(".pane-card");
@@ -2333,7 +2347,7 @@ function stopAutoScroll() {
 // click still opens the channel picker) and the move handle. Other buttons
 // keep their clicks.
 function startPaneHeaderDrag(event, paneId) {
-  if (event.button !== 0) return;
+  if (IS_EMBED || event.button !== 0) return;
   const control = event.target.closest("button, input, select");
   const draggable = !control || control.matches(".pane-title, .pane-move-handle");
   if (!draggable || allPanes().length < 2) return;
@@ -3045,6 +3059,7 @@ function handleExternalDragLeave(event) {
 function handleExternalDrop(event) {
   if (!isExternalDrag(event)) return;
   event.preventDefault();
+  if (IS_EMBED) return;
   clearExternalDropVisuals();
   const target = PANES.externalTarget;
   PANES.externalTarget = null;
@@ -3061,7 +3076,7 @@ function handleExternalDrop(event) {
 }
 
 function handlePaste(event) {
-  if (!PANES.active || isTypingTarget(event.target) || document.querySelector(".modal-dialog.pane-dialog")) return;
+  if (IS_EMBED || !PANES.active || isTypingTarget(event.target) || document.querySelector(".modal-dialog.pane-dialog")) return;
   const pane = focusedPane();
   const store = paneStore(pane);
   if (!store?.info || store.readOnly) return;
@@ -3200,6 +3215,8 @@ function closePaneMenu() {
 // `align: "right"` puts the menu's right edge at x (menus under a button).
 function openMenu(items, x, y, { align = "left" } = {}) {
   closePaneMenu();
+  // Every menu here edits or surfs; an embed has neither.
+  if (IS_EMBED) return;
   const menu = paneEl("div", "pane-menu");
   menu.setAttribute("role", "menu");
   items.forEach((entry) => {
@@ -3565,7 +3582,8 @@ async function deleteChannelFlow(pane) {
 // ---------------------------------------------------------------------------
 
 function handlePanesKeydown(event) {
-  if (!PANES.active) return;
+  // An embed's layout is fixed: no split, close or edit keys.
+  if (!PANES.active || IS_EMBED) return;
   if (event.key === "Escape") {
     if (cancelDrag()) {
       event.preventDefault();
@@ -3773,10 +3791,16 @@ function enterPanesMode(initialSlug = null) {
   PANES.paneEls = new Map();
   PANES.paneCount = 0;
 
+  const linked = STATE.linkedPanes;
+  STATE.linkedPanes = null;
+  // Stays set across leaving and re-entering File mode until kept or undone.
+  if (linked) PANES.linkedLayout = !IS_EMBED;
   if (!loadSavedLayout()) {
     PANES.root = createPaneNode(initialSlug);
     PANES.focusedId = PANES.root.id;
-  } else if (initialSlug && focusedPane() && focusedPane().slug !== initialSlug) {
+  } else if (!linked && initialSlug && focusedPane() && focusedPane().slug !== initialSlug) {
+    // A linked layout names its own panes; otherwise the channel being
+    // opened goes into the focused pane.
     const pane = focusedPane();
     rememberPaneSlug(pane);
     pane.slug = initialSlug;
@@ -3785,6 +3809,7 @@ function enterPanesMode(initialSlug = null) {
   renderLayout();
   updatePanesTop();
   syncHeaderWithFocusedPane();
+  if (linked && PANES.linkedLayout) announceLinkedLayout(linked);
 
   addPanesListener(window, "resize", updatePanesTop);
   addPanesListener(window, "pointermove", handlePointerMove);
@@ -3819,6 +3844,35 @@ function enterPanesMode(initialSlug = null) {
   });
   PANES.unsubscribeQueue = arenaAPI.onWriteQueueChange(renderSyncStatus);
   renderSyncStatus(arenaAPI.writeQueueState());
+}
+
+// A linked layout is shown, not saved: the visitor keeps it or goes back to
+// their own panes.
+function announceLinkedLayout(linked) {
+  const count = linked?.count || allPanes().length;
+  const extra = linked?.dropped ? ` (${linked.dropped} more left out)` : "";
+  showToast({
+    message: `Opened a shared layout with ${count} pane${count === 1 ? "" : "s"}${extra}. Your own layout is kept.`,
+    seconds: 12,
+    actions: [
+      { label: "keep this layout", onAction: keepLinkedLayout },
+      { label: "restore mine", onAction: restoreOwnLayout },
+    ],
+  });
+}
+
+function keepLinkedLayout() {
+  PANES.linkedLayout = false;
+  VIEW_SESSION.delete(PANES_LAYOUT_KEY);
+  saveLayoutNow();
+}
+
+function restoreOwnLayout() {
+  if (!PANES.active) return;
+  exitPanesMode();
+  PANES.linkedLayout = false;
+  VIEW_SESSION.delete(PANES_LAYOUT_KEY);
+  enterPanesMode(null);
 }
 
 function exitPanesMode() {

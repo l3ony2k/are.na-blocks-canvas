@@ -62,7 +62,8 @@ function clearAuth() {
 // ---------------------------------------------------------------------------
 
 function initAccount() {
-  STATE.currentUser = getStoredUser();
+  // An embed is the same for everyone: no login.
+  STATE.currentUser = IS_EMBED ? null : getStoredUser();
 
   const menuButton = document.getElementById("app-menu-button");
   const menu = document.getElementById("app-menu");
@@ -250,11 +251,33 @@ function makeSubmenuRow(label, annotation, onClick, labelClassName = "") {
   return button;
 }
 
+// An embed's menu: what this is, and the way out to the full app.
+function rebuildEmbedMenu(menu) {
+  menu.appendChild(makeMenuHint("embed · read only"));
+  menu.appendChild(makeMenuItem("open full view ↗", () => openInFullApp()));
+  const channel = STATE.currentChannelInfo;
+  if (channel?.arenaUrl) {
+    menu.appendChild(makeMenuItem("view on are.na ↗", () => window.open(channel.arenaUrl, "_blank", "noopener")));
+  }
+  menu.appendChild(makeSeparator());
+  menu.appendChild(makeMenuItem("channel info", showCurrentChannelDetail));
+  menu.appendChild(makeMenuItem("about", showAboutView));
+}
+
 function rebuildAppMenu() {
   const menu = document.getElementById("app-menu");
   menu.replaceChildren();
+  if (IS_EMBED) {
+    rebuildEmbedMenu(menu);
+    return;
+  }
 
   menu.appendChild(makeMenuItem("channel info", showCurrentChannelDetail));
+  const share = makeSubmenuItem("share this view");
+  share.submenu.appendChild(makeSubmenuAction("copy link", copyViewLink));
+  share.submenu.appendChild(makeSubmenuAction("copy iframe embed code", copyEmbedCode));
+  share.submenu.appendChild(makeSubmenuAction("preview embed ↗", () => window.open(viewLink({ ...currentView(), embed: true }), "_blank", "noopener")));
+  menu.appendChild(share.item);
   const history = makeSubmenuItem("recently surfed");
   history.submenu.appendChild(makeMenuHint("loading..."));
   populateHistorySubmenu(history.submenu);
@@ -439,6 +462,10 @@ function ensureLoginDialog() {
 }
 
 function openLoginDialog() {
+  if (IS_EMBED) {
+    showEmbedReadOnlyNotice();
+    return;
+  }
   const dialog = ensureLoginDialog();
   dialog.style.display = "flex";
   const input = document.getElementById("login-token-input");

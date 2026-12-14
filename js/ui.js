@@ -22,6 +22,9 @@ function sanitizeApiHtml(html) {
   const found = [];
   while (comments.nextNode()) found.push(comments.currentNode);
   found.forEach((comment) => comment.remove());
+  // A link inside a link only comes from the parser's table repair, and the
+  // next parse would split them apart: keep the inner link's text only.
+  doc.body.querySelectorAll("a a").forEach((inner) => inner.replaceWith(...inner.childNodes));
   doc.body.querySelectorAll("*").forEach((element) => {
     [...element.attributes].forEach((attribute) => {
       const name = attribute.name.toLowerCase();
@@ -272,6 +275,10 @@ function closeDetailView() {
   STATE.activeDetailToken = null;
   document.getElementById("detail-view").style.display = "none";
   updateDetailStackOffsets();
+  if (STATE.openDetailKey) {
+    STATE.openDetailKey = null;
+    syncViewUrl();
+  }
 
   // Show the previously hidden block
   if (STATE.lastViewedBlockElement) {
@@ -560,6 +567,8 @@ function updateChannelInputDisplay() {
 }
 
 function activateChannelInput() {
+  // An embed shows one channel: the title isn't an address field.
+  if (IS_EMBED) return;
   const group = document.getElementById("channel-input-group");
   const input = document.getElementById("channel-slug-input");
   group.classList.add("is-active");
@@ -1377,6 +1386,7 @@ function showHelpView() {
         <li>The ✶✶ logo in any detail panel links to that content on are.na</li>
         <li><b>random surf</b> in the ✶✶ menu picks a random block and follows a random connection</li>
         <li><b>recently surfed</b> in the ✶✶ menu takes you back to where you have been</li>
+        <li>The address bar always holds the view you're looking at (mode, flow position, open block, File panes), so copying it shares the same view. <b>share this view</b> in the ✶✶ menu copies that link, or an iframe code for a read-only embed</li>
       </ul>
       <h2>Logging in</h2>
       <ul>
@@ -1599,11 +1609,11 @@ const LEGACY_LAYOUT_MODES = { og: "file", panes: "file", mix: "canvas", tile: "c
 // Old names: "og" and "panes" became File mode; "mix" and "tile" became the
 // canvas (tile lives on as each channel's "tidy" arrangement).
 function getSavedLayoutMode() {
-  const stored = localStorage.getItem("layoutMode");
+  const stored = prefGet("layoutMode");
   const saved = LEGACY_LAYOUT_MODES[stored] || stored;
   if (saved !== stored) {
-    if (stored === "tile") localStorage.setItem("canvasArrangementDefault", "tidy");
-    localStorage.setItem("layoutMode", saved);
+    if (stored === "tile") prefSet("canvasArrangementDefault", "tidy");
+    prefSet("layoutMode", saved);
   }
   return LAYOUT_MODES.includes(saved) ? saved : "canvas";
 }
@@ -1618,12 +1628,13 @@ function canvasArrangementKey(slug = STATE.channelSlugs[0]) {
 }
 
 function isCanvasTidy() {
-  const saved = localStorage.getItem(canvasArrangementKey());
-  return (saved || localStorage.getItem("canvasArrangementDefault")) === "tidy";
+  const saved = prefGet(canvasArrangementKey());
+  return (saved || prefGet("canvasArrangementDefault")) === "tidy";
 }
 
 function setCanvasArrangement(arrangement) {
-  localStorage.setItem(canvasArrangementKey(), arrangement);
+  prefSet(canvasArrangementKey(), arrangement);
+  syncViewUrl();
 }
 
 function tidyUpCanvas() {
@@ -1730,7 +1741,8 @@ function setLayoutMode(mode) {
     return;
   }
 
-  localStorage.setItem("layoutMode", mode);
+  prefSet("layoutMode", mode);
+  syncViewUrl();
 
   const previousMode = STATE.layoutMode;
 
@@ -1815,7 +1827,8 @@ function flushPositionCacheSave() {
   clearTimeout(STATE._positionSaveTimeout);
   STATE._positionSaveTimeout = null;
   const slug = STATE.channelSlugs[0];
-  if (!slug || slug.startsWith("!") || !STATE.cachedBlockOrder.length) return;
+  // An embed's drags are for the moment: the visitor's saved layout stays.
+  if (IS_EMBED || !slug || slug.startsWith("!") || !STATE.cachedBlockOrder.length) return;
   arenaDB.saveLayout(slug, STATE.cachedBlockPositions, STATE.cachedBlockOrder).catch((error) => {
     console.error("Error saving the canvas layout:", error);
   });
@@ -2860,7 +2873,7 @@ function flowOffsetStorageKey() {
 // Returns null when nothing was saved so callers can pick a smarter default.
 function loadSavedFlowOffset() {
   try {
-    const raw = localStorage.getItem(flowOffsetStorageKey());
+    const raw = prefGet(flowOffsetStorageKey());
     const parsed = raw ? JSON.parse(raw) : null;
     if (parsed && Number.isFinite(parsed.x) && Number.isFinite(parsed.y)) {
       const zoom = Number.isFinite(parsed.zoom) ? Math.min(CONFIG.flowZoomMax, Math.max(CONFIG.flowZoomMin, parsed.zoom)) : 1;
@@ -2878,18 +2891,15 @@ function scheduleFlowOffsetSave() {
     if (!STATE.flow) {
       return;
     }
-    try {
-      localStorage.setItem(
-        flowOffsetStorageKey(),
-        JSON.stringify({
-          x: STATE.flow.offsetX,
-          y: STATE.flow.offsetY,
-          zoom: STATE.flow.zoom,
-        }),
-      );
-    } catch (error) {
-      // Storage may be full or unavailable; scroll position is non-critical
-    }
+    prefSet(
+      flowOffsetStorageKey(),
+      JSON.stringify({
+        x: STATE.flow.offsetX,
+        y: STATE.flow.offsetY,
+        zoom: STATE.flow.zoom,
+      }),
+    );
+    syncViewUrl();
   }, 300);
 }
 

@@ -348,6 +348,7 @@ function detailMenuFor(item) {
 // (detail: false) and whether it stays open after (keepsDetail), so renaming
 // a label can't change which buttons appear.
 function appendDetailActions(container, item) {
+  if (IS_EMBED) return;
   const entries = (detailMenuFor(item) || [])
     .filter((entry) => entry && entry !== "-" && !entry.disabled && entry.detail !== false);
   entries.forEach((entry) => {

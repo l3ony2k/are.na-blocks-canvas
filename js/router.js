@@ -8,23 +8,43 @@ class Router {
     
     window.addEventListener('popstate', (event) => {
       if (event.state && event.state.slug) {
-        this.navigate(event.state.slug, false);
+        this.openLinkedView(false);
       }
     });
 
+    // A pasted link: a new channel, or the same one with another view.
     window.addEventListener('hashchange', () => {
-      const slug = this.getSlugFromHash();
-      if (slug && slug !== this.currentSlug) {
-        this.navigate(slug, false);
+      const view = parseViewHash(window.location.hash);
+      if (!view.slug) return;
+      if (view.slug !== this.currentSlug) {
+        this.openLinkedView(false);
+      } else if (formatViewHash({ ...currentView(), embed: IS_EMBED }) !== window.location.hash) {
+        this.openLinkedView(true);
       }
     });
   }
 
   getSlugFromHash() {
-    return window.location.hash.slice(1) || null;
+    return splitViewHash(window.location.hash).slug;
+  }
+
+  // Shows the view the address bar's link describes (mode, flow position,
+  // panes, open block) on top of the visitor's own settings.
+  openLinkedView(forceRefresh) {
+    const view = parseViewHash(window.location.hash);
+    const slug = view.slug || STATE.channelSlugs[0] || CONFIG.defaultChannel;
+    applyLinkedView({ ...view, slug });
+    // File mode keeps its panes across navigations: a linked layout replaces them.
+    if (view.mode === 'file' && view.panes && PANES.active) exitPanesMode();
+    this.navigate(slug, false, forceRefresh);
   }
 
   async navigate(slug, addToHistory = true, forceRefresh = false) {
+    // An embed shows one channel; anything else opens in the full app.
+    if (IS_EMBED && this.currentSlug && slug !== this.currentSlug) {
+      openInFullApp(slug);
+      return;
+    }
     if (this.isNavigating) {
       this.queued = { slug, addToHistory, forceRefresh };
       return;
@@ -44,7 +64,7 @@ class Router {
       updateChannelInputDisplay();
     };
     // History is a nicety: a failing IndexedDB write mustn't fail a load.
-    const remember = (title, info) => arenaDB.addToHistory(slug, title, info)
+    const remember = (title, info) => IS_EMBED ? Promise.resolve() : arenaDB.addToHistory(slug, title, info)
       .catch((error) => console.warn('Failed to save history:', error));
 
     try {
@@ -88,13 +108,18 @@ class Router {
       this.queued = null;
       if (next && (next.slug !== this.currentSlug || next.forceRefresh)) {
         this.navigate(next.slug, next.addToHistory, next.forceRefresh);
+      } else {
+        openLinkedBlock();
+        syncViewUrl();
       }
     }
   }
 
   init() {
-    const initialSlug = this.getSlugFromHash() || STATE.channelSlugs[0];
-    history.replaceState({ slug: initialSlug }, '', `#${initialSlug}`);
+    const view = parseViewHash(window.location.hash);
+    const initialSlug = view.slug || STATE.channelSlugs[0];
+    applyLinkedView({ ...view, slug: initialSlug });
+    history.replaceState({ slug: initialSlug }, '', view.slug ? window.location.hash : `#${initialSlug}`);
     this.navigate(initialSlug, false);
   }
 }

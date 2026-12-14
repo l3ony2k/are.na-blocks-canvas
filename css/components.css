@@ -1281,3 +1281,29 @@ a.detail-action-button:hover {
 #layout-mode-menu [hidden] {
     display: none;
 }
+
+/* --- Embed (#…&embed): one channel, read only --------------------------------
+   The top bar stays; the title is a label, ↗ opens the full app, and the
+   controls that edit or surf are gone. */
+.embed #channel-title-display {
+    border-right: 1px solid var(--control-border);
+    cursor: default;
+}
+
+.embed #goto-button {
+    margin-left: 4px;
+}
+
+.embed #more-actions-button,
+.embed .connections-slot,
+.embed .detail-connect-button,
+.embed .pane-move-handle,
+.embed .pane-nav,
+.embed .pane-split-group,
+.embed .pane-window-group {
+    display: none;
+}
+
+.embed .pane-title {
+    cursor: default;
+}

@@ -642,6 +642,9 @@ async function showDetailView(event) {
     console.error("Could not find block data:", blockId);
     return;
   }
+  // File mode's cards aren't in a link (their panes load on their own).
+  STATE.openDetailKey = blockElement.closest?.("#pane-workspace") ? null : String(blockId);
+  syncViewUrl();
 
   const displayTitle = getBlockDisplayTitle(block);
   const titleElement = document.getElementById("detail-view-title");
@@ -664,6 +667,7 @@ async function showDetailView(event) {
 
 async function main() {
   initHeaderBar();
+  initEmbedHeader();
   initAccount();
   router.init();
   initBlockLimitWarning();
