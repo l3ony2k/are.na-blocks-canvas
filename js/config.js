@@ -36,8 +36,64 @@ const CONFIG = {
   recentChannelsLimit: 100,
   myChannelsCacheAge: 5 * 60 * 1000,
   userViewMaxPages: 10,
+  // An embed fetches only the newest blocks: one page fills a canvas, and
+  // flow draws after the first of its pages.
+  embedMaxBlocks: { canvas: 100, flow: 300 },
   version: '5.0.0' // Canvas mode, tiling File manager, editing and undo history
 };
+
+// An embed (#slug?…&embed) is read only, and stays one for the page's life.
+const IS_EMBED = (() => {
+  const hash = window.location.hash;
+  const at = hash.indexOf("?");
+  return at >= 0 && new URLSearchParams(hash.slice(at + 1)).has("embed");
+})();
+
+// --- Deferred code ------------------------------------------------------------
+// File mode, the right-click menus and undo aren't needed to show a channel,
+// so index.html doesn't load them: the app loads them once it has started,
+// and an embed only if it opens File mode. Scripts run in this order.
+const LAZY_SCRIPTS = ["js/file.js", "js/panes.js", "js/context-menu.js", "js/history.js"];
+const LAZY_STYLES = ["css/file.css", "css/panes.css"];
+const lazyFiles = new Map();
+let lazyCodeLoaded = false;
+let lazyCodePromise = null;
+
+function loadLazyFile(tag, attributes) {
+  const url = attributes.src || attributes.href;
+  if (!lazyFiles.has(url)) {
+    const loaded = new Promise((resolve, reject) => {
+      const element = Object.assign(document.createElement(tag), attributes);
+      element.onload = resolve;
+      element.onerror = () => {
+        element.remove();
+        lazyFiles.delete(url); // a later call tries again
+        reject(new Error(`Couldn't load ${url}`));
+      };
+      document.head.appendChild(element);
+    });
+    lazyFiles.set(url, loaded);
+  }
+  return lazyFiles.get(url);
+}
+
+// Resolves once all of it has run; safe to call any number of times.
+function loadLazyCode() {
+  if (lazyCodeLoaded) return Promise.resolve();
+  if (!lazyCodePromise) {
+    lazyCodePromise = Promise.all([
+      ...LAZY_STYLES.map((href) => loadLazyFile("link", { rel: "stylesheet", href })),
+      // async = false: added scripts still run in the order they're added.
+      ...LAZY_SCRIPTS.map((src) => loadLazyFile("script", { src, async: false })),
+    ]).then(() => {
+      lazyCodeLoaded = true;
+    }, (error) => {
+      lazyCodePromise = null;
+      throw error;
+    });
+  }
+  return lazyCodePromise;
+}
 
 // Helper function to detect mobile devices
 function isMobileDevice() {

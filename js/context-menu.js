@@ -21,12 +21,6 @@ function reloadView() {
   if (slug) router.navigate(slug, false, true);
 }
 
-// A target showDetailView() accepts for a block that has no DOM element
-// (flow mode draws on a canvas).
-function detailTargetFor(block) {
-  return { dataset: { blockId: canvasKey(block) }, style: { display: "" } };
-}
-
 function findViewBlock(event) {
   if (STATE.layoutMode === "flow" && event.target.id === "flow-canvas") {
     const block = getFlowCanvasBlockAt(event.clientX, event.clientY);
@@ -244,21 +238,11 @@ const LONG_PRESS_MS = 500;
 // headers (holding the move handle starts a pane drag).
 const LONG_PRESS_IGNORE = `${VIEW_MENU_IGNORE.replace("#pane-workspace, ", "")}, .pane-header, #more-menu`;
 const LONG_PRESS_SLOP = 10;
-const longPress = { timer: null, pointerId: null, x: 0, y: 0, target: null, firedAt: 0, released: false, swallowClick: false };
 
 function cancelLongPress() {
   clearTimeout(longPress.timer);
   longPress.timer = null;
   longPress.pointerId = null;
-}
-
-// For tap handlers: true once for the lift that ended a long-press.
-function consumeLongPressRelease() {
-  if (Date.now() - longPress.firedAt < 1500 && !longPress.released) {
-    longPress.released = true;
-    return true;
-  }
-  return false;
 }
 
 document.addEventListener("pointerdown", (event) => {
@@ -326,10 +310,6 @@ document.addEventListener("click", (event) => {
 // Right-click and long-press are hidden gestures; the detail view shows the
 // actions for the block it was opened from (canvas, flow or a File pane).
 
-function recordDetailSource(element, blockId) {
-  STATE.detailSource = { element, blockId: String(blockId) };
-}
-
 function detailMenuFor(item) {
   const source = STATE.detailSource;
   if (!source || source.blockId !== canvasKey(item)) return null;
@@ -340,29 +320,6 @@ function detailMenuFor(item) {
     return pane ? paneItemMenu(pane, source.element) : null;
   }
   return viewBlockMenu(block, source.element);
-}
-
-// Skipped: opening (you're already in the details), connect (the detail view
-// has its own "+ Connect..."), and the are.na link (the ✶✶ logo).
-// Menu entries say for themselves whether they belong in the detail view
-// (detail: false) and whether it stays open after (keepsDetail), so renaming
-// a label can't change which buttons appear.
-function appendDetailActions(container, item) {
-  if (IS_EMBED) return;
-  const entries = (detailMenuFor(item) || [])
-    .filter((entry) => entry && entry !== "-" && !entry.disabled && entry.detail !== false);
-  entries.forEach((entry) => {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = `detail-action-button detail-action-secondary${entry.danger ? " detail-action-danger" : ""}`;
-    button.textContent = entry.label;
-    button.addEventListener("click", () => {
-      // Edits and moves change what the details show; close them first.
-      if (!entry.keepsDetail) closeAllDetailViews();
-      entry.action();
-    });
-    container.appendChild(button);
-  });
 }
 
 // --- Mobile ·· menu: the empty-space actions ------------------------------------

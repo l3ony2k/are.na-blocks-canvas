@@ -162,10 +162,41 @@ function prunePaneLayout(root, budget) {
   return prune(root);
 }
 
+// --- File mode's state ---------------------------------------------------------
+// panes.js loads later (config.js, LAZY_SCRIPTS); its state lives here so the
+// rest of the app can ask whether File mode is open before it has.
+
+const PANES_LAYOUT_KEY = "panesLayout";
+// Server-side sorts (lazy loading means the API does the sorting). "position"
+// is the channel's own order, top first; only it allows reordering and
+// dropping at an exact spot. "added" sorts by when each block was connected
+// (the "A" date). The API's updated_at sort isn't offered: it orders by an
+// internal timestamp that doesn't match the blocks' visible update dates.
+const PANE_SORTS = {
+  position: "position_desc",
+  "position-asc": "position_asc",
+  "added-desc": "created_at_desc",
+  "added-asc": "created_at_asc",
+};
+const PANES = {
+  active: false,
+  root: null,
+  focusedId: null,
+  workspace: null,
+  layoutEl: null,
+  paneEls: new Map(),
+  stores: new Map(),
+  selection: { paneId: null, keys: new Set(), anchorKey: null },
+  drag: null,
+  nextId: 1,
+  pendingSeq: 1,
+  saveTimer: null,
+  listeners: [],
+  unsubscribeQueue: null,
+};
+
 // --- Embed and this tab's view ---------------------------------------------------------
 
-// Fixed for the page's life: an embed stays an embed.
-const IS_EMBED = splitViewHash(window.location.hash).params.has("embed");
 const VIEW_SESSION = new Map();
 
 if (IS_EMBED) {
@@ -217,7 +248,8 @@ function applyLinkedView(view) {
       : { ...node, id: `s${next++}`, a: withIds(node.a), b: withIds(node.b) });
     const root = withIds(view.panes.root);
     const ids = [];
-    walkPanes(root, (pane) => ids.push(pane.id));
+    const collect = (node) => (node.type === "pane" ? ids.push(node.id) : (collect(node.a), collect(node.b)));
+    collect(root);
     VIEW_SESSION.set(PANES_LAYOUT_KEY, JSON.stringify({ root, focusedId: ids[view.focus] || ids[0] }));
     STATE.linkedPanes = { count: view.panes.count, dropped: view.panes.dropped };
   }
@@ -324,6 +356,27 @@ function openLinkedBlock() {
 
 // The embed's top bar: the channel title is a label, and GO becomes the way
 // to the full app.
+// An embed shows only the newest blocks of a big channel (CONFIG.embedMaxBlocks):
+// a corner note says how many, and opens the rest in the full app.
+function updateEmbedShownNote() {
+  if (!IS_EMBED) return;
+  let note = document.getElementById("embed-shown-note");
+  const shown = STATE.shownOfTotal;
+  if (!shown || getSavedLayoutMode() === "file") {
+    note?.remove();
+    return;
+  }
+  if (!note) {
+    note = document.createElement("button");
+    note.type = "button";
+    note.id = "embed-shown-note";
+    note.addEventListener("click", () => openInFullApp());
+    document.body.appendChild(note);
+  }
+  note.textContent = `newest ${shown.shown} of ${shown.total} · see all ↗`;
+  note.title = "Open the whole channel in Are.na Blocks Canvas";
+}
+
 function initEmbedHeader() {
   if (!IS_EMBED) return;
   const title = document.getElementById("channel-title-display");

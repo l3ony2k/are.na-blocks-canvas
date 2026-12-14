@@ -12,7 +12,11 @@ import { createFakeArena } from '../fake-arena.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const html = readFileSync(path.join(root, 'index.html'), 'utf8');
-const scripts = [...html.matchAll(/<script src="(js\/[^"]+)"><\/script>/g)].map(m => m[1]);
+const config = readFileSync(path.join(root, 'js/config.js'), 'utf8');
+// index.html's scripts, then the deferred ones (config.js) the app loads
+// once it starts: the same order as in the browser.
+const lazy = JSON.parse(config.match(/const LAZY_SCRIPTS = (\[[^\]]*\])/)[1]);
+const scripts = [...html.matchAll(/<script src="(js\/[^"]+)"><\/script>/g)].map(m => m[1]).concat(lazy);
 const sources = new Map(scripts.map(file => [file, readFileSync(path.join(root, file), 'utf8')]));
 
 export function loadApp({ arena = createFakeArena(), storage = {}, userAgent, hash = '' } = {}) {
@@ -65,6 +69,9 @@ export function loadApp({ arena = createFakeArena(), storage = {}, userAgent, ha
       throw error;
     }
   }
+
+  // The deferred scripts ran above, as loadLazyCode() would have run them.
+  new vm.Script('lazyCodeLoaded = true;').runInContext(context);
 
   const get = (expression) => new vm.Script(expression).runInContext(context);
   return { window, document: window.document, get, arena, errors, close: () => window.close() };

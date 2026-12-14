@@ -421,6 +421,8 @@ const arenaAPI = (() => {
     const per = options.per || 100;
     const sort = options.sort || 'position_asc';
     const onPageLoaded = options.onPageLoaded;
+    // Stop after this many pages (an embed shows only the newest blocks).
+    const maxPages = options.maxPages || Infinity;
 
     const firstPage = await getChannelContentsPage(id, 1, per, sort);
     // Indexed by page number, so pages stay in order however they arrive.
@@ -445,7 +447,8 @@ const arenaAPI = (() => {
     // 2,000-block channel) runs into the rate limit and leaves gaps.
     const PAGE_CONCURRENCY = 4;
     const remaining = [];
-    for (let page = 2; page <= (firstPage.meta.total_pages || 1); page += 1) remaining.push(page);
+    const lastPage = Math.min(firstPage.meta.total_pages || 1, maxPages);
+    for (let page = 2; page <= lastPage; page += 1) remaining.push(page);
     const pageErrors = [];
     let cursor = 0;
     const worker = async () => {

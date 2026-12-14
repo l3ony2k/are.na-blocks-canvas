@@ -1,3 +1,27 @@
+// Profile sub-pages: are.na/<user>/<section> is the user, not a channel.
+const ARENA_USER_SECTIONS = new Set(["channels", "blocks", "followers", "following", "groups", "index", "table"]);
+
+// A slug, "@user", "!feed", or an are.na link to a channel or profile.
+// Block links (and anything else that isn't a channel or user) give "".
+function parseSlugInput(value) {
+  const text = String(value || "").trim();
+  if (!text) return "";
+  const url = text.match(/^(?:https?:\/\/)?(?:www\.)?are\.na\/([^?#]*)/i);
+  if (!url) return text.replace(/^#/, "");
+  const parts = url[1].split("/").filter(Boolean).map(safeDecodeURIComponent);
+  if (!parts.length) return "";
+  const first = parts[0].toLowerCase();
+  if (first === "block") return "";
+  if (first === "channel") return parts[1] || "";
+  if (parts.length === 1 || ARENA_USER_SECTIONS.has(parts[1].toLowerCase())) return `@${parts[0]}`;
+  return parts[1];
+}
+
+// "@user" pages and the "!feed" are read-only lists, everything else is a channel.
+function slugKind(slug) {
+  return slug.startsWith("@") ? "user" : slug.startsWith("!") ? "feed" : "channel";
+}
+
 class Router {
   constructor() {
     this.currentSlug = null;

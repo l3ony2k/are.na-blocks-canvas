@@ -265,4 +265,23 @@ class ArenaDB {
 }
 
 // Global database instance
-const arenaDB = new ArenaDB();
+// An embed keeps nothing on the visitor's device. Inside another site's page
+// the browser gives it a separate store per site, so a cache would rarely be
+// reused, and opening one costs time on every cold load. Reads find nothing;
+// writes are dropped.
+const NO_STORAGE_DB = {
+  ready: Promise.resolve(),
+  getLayout: async () => null,
+  getChannel: async () => null,
+  getFlowImageMeasurements: async () => ({}),
+  getHistory: async () => [],
+  saveChannel: async () => {},
+  saveLayout: async () => {},
+  saveFlowImageMeasurement: async () => {},
+  addToHistory: async () => {},
+  deleteChannel: async () => {},
+  clearChannels: async () => {},
+  clearOldCache: async () => {},
+};
+
+const arenaDB = IS_EMBED ? NO_STORAGE_DB : new ArenaDB();

@@ -10,17 +10,17 @@ const IMAGE_LOAD_QUEUE = {
   scheduled: false
 };
 
-let IMAGE_UPGRADE_OBSERVER = null;
+let IMAGE_NEAR_SCREEN_OBSERVER = null;
 
-function getImageUpgradeObserver() {
+function getImageNearScreenObserver() {
   if (!('IntersectionObserver' in window)) {
     return null;
   }
-  if (IMAGE_UPGRADE_OBSERVER) {
-    return IMAGE_UPGRADE_OBSERVER;
+  if (IMAGE_NEAR_SCREEN_OBSERVER) {
+    return IMAGE_NEAR_SCREEN_OBSERVER;
   }
 
-  IMAGE_UPGRADE_OBSERVER = new IntersectionObserver((entries, observer) => {
+  IMAGE_NEAR_SCREEN_OBSERVER = new IntersectionObserver((entries, observer) => {
     entries.forEach(entry => {
       if (!entry.isIntersecting) {
         return;
@@ -28,17 +28,18 @@ function getImageUpgradeObserver() {
 
       const element = entry.target;
       observer.unobserve(element);
-      const loadHigherQualityImage = element._loadHigherQualityImage;
-      element._loadHigherQualityImage = null;
+      const loadImages = element._loadImages;
+      element._loadImages = null;
       element._imageObserver = null;
-      loadHigherQualityImage?.();
+      loadImages?.();
     });
   }, {
-    rootMargin: '100px',
-    threshold: 0.1
+    // Start a little ahead, so a scrolled grid doesn't show empty frames.
+    rootMargin: '300px',
+    threshold: 0
   });
 
-  return IMAGE_UPGRADE_OBSERVER;
+  return IMAGE_NEAR_SCREEN_OBSERVER;
 }
 
 function queueImageLoad(entry) {
@@ -151,6 +152,19 @@ function commitRaiseBlock(element) {
   element.parentElement.appendChild(element);
   raiseInOrder(element.dataset.blockId);
   schedulePositionCacheSave();
+}
+
+// Long-press state: context-menu.js (deferred) starts and ends the press;
+// taps here only need to know whether a lift ended one.
+const longPress = { timer: null, pointerId: null, x: 0, y: 0, target: null, firedAt: 0, released: false, swallowClick: false };
+
+// For tap handlers: true once for the lift that ended a long-press.
+function consumeLongPressRelease() {
+  if (Date.now() - longPress.firedAt < 1500 && !longPress.released) {
+    longPress.released = true;
+    return true;
+  }
+  return false;
 }
 
 function handleTouchEnd(event) {
@@ -442,19 +456,20 @@ function appendPreviewImage(element, block) {
 
   element.appendChild(img);
 
-  if (initialVersion?.url) {
-    queueImageLoad({ element, img, url: initialVersion.url, upgrade: false });
-  }
-
-  function loadHigherQualityImage() {
-    // Blocks are at most 200px wide: `display` is sharp at 2x. Only the
-    // detail view loads the large and original files.
+  // Nothing loads until the block is near the screen (a tidy grid scrolls).
+  // Blocks are 200px wide and `small` is 400px: sharp up to 2x, so the
+  // 1200px `display` only loads on denser screens. The detail view loads
+  // the large and original files.
+  function loadImages() {
+    if (initialVersion?.url) {
+      queueImageLoad({ element, img, url: initialVersion.url, upgrade: false });
+    }
     const targetVersion = versions.display || versions.large;
-
-    if (!targetVersion?.url || targetVersion.url === img.src) {
+    const neededWidth = (element.offsetWidth || CANVAS_BLOCK_WIDTH) * (window.devicePixelRatio || 1);
+    if (!targetVersion?.url || targetVersion.url === initialVersion?.url ||
+      (initialVersion?.width && initialVersion.width >= neededWidth)) {
       return;
     }
-
     queueImageLoad({
       element,
       img,
@@ -464,19 +479,19 @@ function appendPreviewImage(element, block) {
     });
   }
 
-  const observer = getImageUpgradeObserver();
+  const observer = getImageNearScreenObserver();
   if (observer) {
-    element._loadHigherQualityImage = loadHigherQualityImage;
+    element._loadImages = loadImages;
     observer.observe(element);
     element._imageObserver = {
       disconnect() {
         observer.unobserve(element);
-        element._loadHigherQualityImage = null;
+        element._loadImages = null;
         element._imageObserver = null;
       }
     };
   } else {
-    loadHigherQualityImage();
+    loadImages();
   }
 
   return img;

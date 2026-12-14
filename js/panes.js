@@ -11,19 +11,7 @@
 // index i has position N - i. Every write is computed from that model and
 // the local list is renumbered after each change.
 
-const PANES_LAYOUT_KEY = "panesLayout";
 const PANES_PAGE_SIZE = 100;
-// Server-side sorts (lazy loading means the API does the sorting). "position"
-// is the channel's own order, top first; only it allows reordering and
-// dropping at an exact spot. "added" sorts by when each block was connected
-// (the "A" date). The API's updated_at sort isn't offered: it orders by an
-// internal timestamp that doesn't match the blocks' visible update dates.
-const PANE_SORTS = {
-  position: "position_desc",
-  "position-asc": "position_asc",
-  "added-desc": "created_at_desc",
-  "added-asc": "created_at_asc",
-};
 const PANE_SORT_FIELDS = ["position", "added"];
 const LEGACY_PANE_SORTS = { newest: "added-desc", oldest: "added-asc" };
 
@@ -42,33 +30,9 @@ function paneSortKey(field, ascending) {
 const PANE_SIZES = ["small", "medium", "large"];
 const PANE_DRAG_THRESHOLD = 5;
 
-const PANES = {
-  active: false,
-  root: null,
-  focusedId: null,
-  workspace: null,
-  layoutEl: null,
-  paneEls: new Map(),
-  stores: new Map(),
-  selection: { paneId: null, keys: new Set(), anchorKey: null },
-  drag: null,
-  nextId: 1,
-  pendingSeq: 1,
-  saveTimer: null,
-  listeners: [],
-  unsubscribeQueue: null,
-};
-
 // ---------------------------------------------------------------------------
 // Small helpers
 // ---------------------------------------------------------------------------
-
-function paneEl(tag, className, text) {
-  const element = document.createElement(tag);
-  if (className) element.className = className;
-  if (text !== undefined) element.textContent = text;
-  return element;
-}
 
 function paneButton(label, title, onClick, className = "") {
   const button = paneEl("button", className);
@@ -117,25 +81,6 @@ function withKey(item) {
   return item;
 }
 
-// Profile sub-pages: are.na/<user>/<section> is the user, not a channel.
-const ARENA_USER_SECTIONS = new Set(["channels", "blocks", "followers", "following", "groups", "index", "table"]);
-
-// A slug, "@user", "!feed", or an are.na link to a channel or profile.
-// Block links (and anything else that isn't a channel or user) give "".
-function parseSlugInput(value) {
-  const text = String(value || "").trim();
-  if (!text) return "";
-  const url = text.match(/^(?:https?:\/\/)?(?:www\.)?are\.na\/([^?#]*)/i);
-  if (!url) return text.replace(/^#/, "");
-  const parts = url[1].split("/").filter(Boolean).map(safeDecodeURIComponent);
-  if (!parts.length) return "";
-  const first = parts[0].toLowerCase();
-  if (first === "block") return "";
-  if (first === "channel") return parts[1] || "";
-  if (parts.length === 1 || ARENA_USER_SECTIONS.has(parts[1].toLowerCase())) return `@${parts[0]}`;
-  return parts[1];
-}
-
 function isTypingTarget(target) {
   return Boolean(target?.closest?.("input, textarea, select, [contenteditable='true']"));
 }
@@ -151,11 +96,6 @@ function paneErrorMessage(error, verb) {
 // account.js may not have loaded (or failed to): count that as logged out.
 function signedIn() {
   return isLoggedIn();
-}
-
-// "@user" pages and the "!feed" are read-only lists, everything else is a channel.
-function slugKind(slug) {
-  return slug.startsWith("@") ? "user" : slug.startsWith("!") ? "feed" : "channel";
 }
 
 function channelName(channel) {
@@ -862,50 +802,6 @@ let paneSuggest = null;
 
 function closeChannelSuggest() {
   paneSuggest?.close();
-}
-
-// A channel list row: the title (coloured by visibility) and "N blocks ·
-// <time>", for the suggestions and the empty pane's lists.
-function appendChannelRow(row, channel, time, [titleClass, countClass]) {
-  const title = paneEl("span", titleClass, channel.title || channel.slug || "Untitled Channel");
-  const visibilityClass = getVisibilityClass(channel.visibility);
-  if (visibilityClass) title.classList.add(visibilityClass);
-  const parts = [];
-  if (Number.isFinite(channel.counts?.contents)) parts.push(`${channel.counts.contents} blocks`);
-  const ago = time ? formatRelativeTime(time) : "";
-  if (ago) parts.push(ago);
-  row.append(title, paneEl("span", countClass, parts.join(" · ")));
-}
-
-// One "your channels" / "following" / "recent" group of a channel list, for
-// the top bar's dropdown and the pane suggestions. `onRow` wires each row.
-function renderChannelGroup(container, label, cache, { filter = "", failed = false, excludeSlug = null, emptyText = "nothing here yet", loadMore = null, onRow }) {
-  container.appendChild(paneEl("div", "channel-dropdown-header", label));
-  if (!cache || (cache.loading && !cache.items?.length)) {
-    container.appendChild(paneEl("div", "channel-dropdown-hint", failed ? "couldn't load" : "loading..."));
-    return;
-  }
-  const channels = filterChannels(cache.items || [], filter)
-    .filter((channel) => excludeSlug == null || String(channel.slug || channel.id) !== String(excludeSlug));
-  if (!channels.length) {
-    container.appendChild(paneEl("div", "channel-dropdown-hint", filter ? "no matches" : emptyText));
-  }
-  channels.forEach((channel) => {
-    const row = paneEl("button", "channel-dropdown-item");
-    row.type = "button";
-    row.dataset.slug = channel.slug || String(channel.id);
-    appendChannelRow(row, channel, label === "recent" ? channel.visitedAt : null, ["channel-dropdown-title", "channel-dropdown-count"]);
-    onRow(row);
-    container.appendChild(row);
-  });
-  if (loadMore && cache.meta?.has_more_pages) {
-    const more = paneEl("button", "channel-dropdown-load-more",
-      cache.loading ? "loading..." : `load more (${cache.items.length}/${cache.meta.total_count})`);
-    more.type = "button";
-    more.disabled = Boolean(cache.loading);
-    more.addEventListener("click", loadMore);
-    container.appendChild(more);
-  }
 }
 
 function attachChannelSuggest(input, { openOnFocus = false, onPick }) {
@@ -1628,11 +1524,6 @@ function closePane(paneId) {
 const PANE_MIN_WIDTH = 320;
 const PANE_MIN_HEIGHT = 240;
 
-// ⌘/Ctrl-click or middle-click opens beside, as a browser opens a new tab.
-function wantsNewPane(event) {
-  return Boolean(PANES.active && event && (event.metaKey || event.ctrlKey || event.button === 1));
-}
-
 function paneRect(pane) {
   return PANES.paneEls.get(pane.id)?.getBoundingClientRect() || null;
 }
@@ -1724,23 +1615,6 @@ function revealActions(channel) {
   if (!PANES.active || !channel?.slug) return [];
   if (allPanes().some((pane) => pane.slug === channel.slug)) return [];
   return [{ label: "open in new pane", onAction: () => revealChannel(channel.slug) }];
-}
-
-// Middle-click opens in a new pane. The mousedown is stopped so the browser
-// doesn't start autoscroll.
-function bindMiddleClickNewPane(element, getSlug, options = {}) {
-  element.addEventListener("mousedown", (event) => {
-    if (event.button === 1 && PANES.active) event.preventDefault();
-  });
-  element.addEventListener("auxclick", (event) => {
-    if (event.button !== 1 || !PANES.active) return;
-    const slug = typeof getSlug === "function" ? getSlug(event) : getSlug;
-    if (!slug) return;
-    event.preventDefault();
-    event.stopPropagation();
-    const resolved = typeof options === "function" ? options(event) : options;
-    openInNewPane(slug, resolved);
-  });
 }
 
 function movePane(sourceId, targetId, zone) {

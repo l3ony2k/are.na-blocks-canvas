@@ -592,9 +592,10 @@ test('LAY-2: the Flow pattern is a content-sized masonry with exactly one gap at
         assert.equal(p.columns.length, columnCount);
         assert.equal(p.width, columnCount * (CONFIG.flowBlockWidth + gap));
 
-        // (c) model: shortest column first (lowest index on ties).
+        // (c) model: newest (last) block first, each in the shortest column
+        // (lowest index on ties).
         const model = Array.from({ length: columnCount }, () => ({ height: 0, ids: [] }));
-        heights.forEach((h, i) => {
+        heights.map((h, i) => [h, i]).reverse().forEach(([h, i]) => {
           let c = 0;
           for (let k = 1; k < columnCount; k += 1) if (model[k].height < model[c].height) c = k;
           model[c].ids.push(i + 1);
@@ -625,6 +626,52 @@ test('LAY-2: the Flow pattern is a content-sized masonry with exactly one gap at
   } finally {
     window.estimateFlowBlockHeight = realEstimate;
     window.getFlowGapPixels = realGap;
+  }
+});
+
+test('LAY-4: flow drawn from the newest blocks keeps every block in place as the older ones arrive', () => {
+  const realEstimate = window.estimateFlowBlockHeight;
+  const realGap = window.getFlowGapPixels;
+  try {
+    fc.assert(fc.property(
+      fc.array(fc.integer({ min: 20, max: 600 }), { minLength: 1, maxLength: 80 }),
+      fc.integer({ min: 0, max: 40 }),
+      fc.array(fc.nat(), { minLength: 1, maxLength: 4 }),
+      fc.integer({ min: 0, max: 300 }),
+      (heights, gap, cuts, growth) => {
+        const n = heights.length;
+        const blocks = heights.map((h, i) => ({ id: i + 1, h }));
+        // Images measured while flow is open would change estimates; placed
+        // blocks keep the height they were placed with.
+        let bump = 0;
+        window.estimateFlowBlockHeight = (block) => block.h + bump;
+        window.getFlowGapPixels = () => gap;
+        STATE.flowColumnBasis = n;
+        // The newest k blocks arrive first, then more, oldest last.
+        const sizes = [...new Set(cuts.map((c) => 1 + (c % n)).concat(n))].sort((x, y) => x - y);
+        const shared = new Map();
+        const where = (pattern) => {
+          const at = new Map();
+          pattern.columns.forEach((column, c) => column.items.forEach((item) => at.set(item.block.id, [c, item.y, item.height])));
+          return at;
+        };
+        let previous = null;
+        sizes.forEach((k) => {
+          STATE.allFetchedBlocks = blocks.slice(n - k);
+          STATE.cachedBlockOrder = [];
+          const now = where(g('buildFlowPattern')(shared));
+          assert.equal(now.size, k);
+          assert.deepEqual(plain(now.get(n)), [0, 0, heights[n - 1]], 'the newest block is first, top of column 0');
+          if (previous) previous.forEach((spot, id) => assert.deepEqual(plain(now.get(id)), plain(spot), `block ${id} stays put`));
+          previous = now;
+          bump += growth;
+        });
+      },
+    ), { numRuns: 300 });
+  } finally {
+    window.estimateFlowBlockHeight = realEstimate;
+    window.getFlowGapPixels = realGap;
+    STATE.flowColumnBasis = null;
   }
 });
 

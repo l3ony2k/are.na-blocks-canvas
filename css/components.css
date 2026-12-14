@@ -1278,6 +1278,53 @@ a.detail-action-button:hover {
     color: var(--vis-private-color);
 }
 
+/* The layout-mode menu is in every mode; File mode's own menus (.pane-menu,
+   panes.css) look the same. */
+#layout-mode-menu {
+  position: fixed;
+  display: none;
+  min-width: 190px;
+  background: var(--header-bg);
+  border: 1px solid var(--header-border);
+  box-shadow: var(--shadow);
+  z-index: 10005;
+}
+
+#layout-mode-menu.show {
+  display: flex;
+  flex-direction: column;
+}
+
+#layout-mode-menu button:hover:not(:disabled) {
+  background: var(--button-hover);
+}
+
+#layout-mode-menu button:disabled {
+  color: var(--text-color);
+  cursor: default;
+}
+
+#layout-mode-menu button:disabled .layout-mode-label {
+  opacity: 0.38;
+}
+
+#layout-mode-menu button {
+  width: 100%;
+  padding: 6px 8px;
+  color: var(--text-color);
+  background: none;
+  border: 0;
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+
+#layout-mode-menu .layout-mode-separator {
+  height: 1px;
+  background: var(--internal-border);
+}
+
 #layout-mode-menu [hidden] {
     display: none;
 }
@@ -1312,4 +1359,29 @@ a.detail-action-button:hover {
 
 .embed .pane-title {
     cursor: default;
+}
+
+/* "newest 100 of 288 · see all ↗": an embed of a big channel shows only its
+   newest blocks (CONFIG.embedMaxBlocks). */
+#embed-shown-note {
+    position: fixed;
+    right: 10px;
+    bottom: 10px;
+    z-index: 50;
+    padding: 3px 8px;
+    background-color: var(--block-bg);
+    border: 1px solid var(--control-border);
+    color: var(--text-color);
+    font: inherit;
+    font-size: 11px;
+    cursor: pointer;
+}
+
+#embed-shown-note:hover {
+    background-color: var(--button-hover);
+}
+
+/* The progress log is for the full app; an embed keeps just the bar. */
+.embed #log-output {
+    display: none !important;
 }

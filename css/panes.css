@@ -726,7 +726,6 @@ body.pane-dragging * {
   font-size: 14px;
 }
 
-#layout-mode-menu button,
 .pane-menu button {
   width: 100%;
   padding: 6px 8px;
@@ -754,7 +753,6 @@ body.pane-dragging * {
   color: var(--vis-private-color);
 }
 
-#layout-mode-menu .layout-mode-separator,
 .pane-menu-separator {
   height: 1px;
   background: var(--internal-border);

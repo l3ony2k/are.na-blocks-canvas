@@ -124,6 +124,11 @@ async function withLoadingUI(task) {
   }
 }
 
+// The log covers the top of the page: once blocks show, only the bar stays.
+function hideLoadingLog() {
+  document.getElementById("log-output").style.display = "none";
+}
+
 function setLoadingProgress(loaded, total) {
   if (total > 0) {
     document.getElementById("loading-bar").style.width =
@@ -131,23 +136,34 @@ function setLoadingProgress(loaded, total) {
   }
 }
 
-// `onPrefix(blocks)` sees the channel's blocks so far, in order, each time
-// more of them have arrived (pages can land out of order).
-async function fetchChannelBlocks(slug, onPrefix = null) {
+const CHANNEL_PAGE_SIZE = 100;
+
+// `onPrefix(blocks, total)` sees the channel's blocks so far, in fetch order,
+// each time more of them have arrived (pages can land out of order); `total`
+// is the channel's size. `newestFirst` fetches the newest page first (the
+// result is still oldest first); `maxItems` stops after the newest ones.
+async function fetchChannelBlocks(slug, onPrefix = null, { newestFirst = false, maxItems = null } = {}) {
   outputLog(
     `[fetchChannelBlocks] Start fetching blocks for channel "${slug}"...`,
   );
 
   // Asked for together: the contents don't need the channel's info first.
   const contents = arenaAPI.getAllChannelContents(slug, {
-    per: 100,
-    sort: "position_asc",
+    per: CHANNEL_PAGE_SIZE,
+    sort: newestFirst ? "position_desc" : "position_asc",
+    maxPages: maxItems ? Math.ceil(maxItems / CHANNEL_PAGE_SIZE) : null,
     onPageLoaded: (info) => {
       outputLog(
         `[fetchChannelBlocks] Page ${info.page} data received, ${info.pageCount} blocks.`,
       );
-      setLoadingProgress(info.loaded, info.total);
-      if (info.prefix && onPrefix) onPrefix(info.prefix);
+      setLoadingProgress(info.loaded, maxItems ? Math.min(maxItems, info.total) : info.total);
+      if (!info.prefix || !onPrefix) return;
+      // Drawing early is a bonus: if it fails, the load still finishes.
+      try {
+        onPrefix(info.prefix, info.total);
+      } catch (error) {
+        console.error("Error showing the first blocks:", error);
+      }
     },
   });
   contents.catch(() => {});
@@ -165,6 +181,12 @@ async function fetchChannelBlocks(slug, onPrefix = null) {
   );
 
   const result = await contents;
+  if (newestFirst) result.data.reverse();
+  if (maxItems && result.data.length > maxItems) result.data.splice(0, result.data.length - maxItems);
+  // Fewer than the channel holds: an embed says so (and doesn't cache it).
+  STATE.shownOfTotal = maxItems && result.meta.total_count > maxItems
+    ? { shown: result.data.length, total: result.meta.total_count }
+    : null;
 
   result.pageErrors.forEach((error, index) => {
     outputLog(
@@ -251,14 +273,14 @@ async function fetchFeedBlocks() {
 }
 
 // Special hash views: @username browses a user, !feed shows the login feed.
-function fetchBlocksForSlug(slug, onPrefix) {
+function fetchBlocksForSlug(slug, onPrefix, options) {
   if (slug.startsWith("@")) {
     return fetchUserChannelBlocks(slug.slice(1));
   }
   if (slug === "!feed") {
     return fetchFeedBlocks();
   }
-  return fetchChannelBlocks(slug, onPrefix);
+  return fetchChannelBlocks(slug, onPrefix, options);
 }
 
 // Make `blocks` the canvas's data set (positions/order already chosen).
@@ -279,6 +301,7 @@ async function updateChannel(newSlug, forceRefresh = false) {
   // File mode loads channels per pane; navigation opens the slug in the
   // focused pane instead of reloading the canvas.
   if (getSavedLayoutMode() === "file") {
+    await loadLazyCode();
     openSlugInPanes(newSlug, forceRefresh);
     return;
   }
@@ -296,6 +319,9 @@ async function updateChannel(newSlug, forceRefresh = false) {
   STATE.currentlyDisplayedBlocks = 0;
   STATE.cachedBlockPositions = {};
   STATE.cachedBlockOrder = [];
+  STATE.flowColumnBasis = null;
+  STATE.shownOfTotal = null;
+  updateEmbedShownNote();
 
   // The feed is personal and changes constantly, never serve it from cache.
   const cacheable = !newSlug.startsWith("!");
@@ -349,29 +375,57 @@ async function loadCachedChannel(slug) {
   }
 }
 
+// What a load fetches: flow starts at the newest block, so it fetches the
+// newest page first and draws as soon as that lands; an embed shows only
+// the newest blocks (CONFIG.embedMaxBlocks), which are on top of the canvas.
+function channelFetchPlan(mode) {
+  const maxItems = IS_EMBED ? CONFIG.embedMaxBlocks[mode] || null : null;
+  return { newestFirst: mode === "flow" || IS_EMBED, maxItems };
+}
+
 async function loadChannelFromApi(slug, cacheable) {
-  // On the canvas, blocks show as soon as the first pages arrive. A newer
-  // load (STATE.loadToken) makes this one's late pages harmless.
+  // Blocks show as soon as the first pages arrive. A newer load
+  // (STATE.loadToken) makes this one's late pages harmless.
   const token = STATE.loadToken;
-  const streamBlocks = getSavedLayoutMode() === "canvas"
-    ? (prefix) => {
+  const mode = getSavedLayoutMode();
+  const plan = channelFetchPlan(mode);
+  // A saved stacking order (from the layout store) wins over fetch order.
+  const savedOrder = STATE.cachedBlockOrder.slice();
+  let streamBlocks = null;
+  if (mode === "canvas" && !plan.newestFirst) {
+    streamBlocks = (prefix) => {
       if (token !== STATE.loadToken) return;
       useBlocks(prefix);
+      hideLoadingLog();
       startBlockLoading();
-    }
-    : null;
+    };
+  } else if (mode === "flow") {
+    // Newest pages first: the prefix is the newest blocks. The pattern's
+    // column count comes from the channel's size, so the blocks already
+    // drawn keep their places as older ones arrive (buildFlowPattern).
+    streamBlocks = (prefix, total) => {
+      if (token !== STATE.loadToken || getSavedLayoutMode() !== "flow") return;
+      STATE.cachedBlockOrder = savedOrder.slice();
+      useBlocks(prefix.slice().reverse());
+      STATE.flowColumnBasis = Math.min(total, plan.maxItems || Infinity);
+      hideLoadingLog();
+      if (STATE.flow) refreshFlowPattern();
+      else applySavedLayoutMode();
+    };
+  }
   try {
-    const blocks = await fetchBlocksForSlug(slug, streamBlocks);
+    const blocks = await fetchBlocksForSlug(slug, streamBlocks, plan);
     if (token !== STATE.loadToken) return false;
     if (!blocks || blocks.length === 0) {
       throw new Error(`No blocks found in channel: ${slug}`);
     }
 
     await setFetchedBlocks(blocks);
+    updateEmbedShownNote();
 
     if (blocks.incomplete) {
       showToast({ message: "Some of this channel didn't load. Refresh to try again.", seconds: 6 });
-    } else if (cacheable) {
+    } else if (cacheable && !STATE.shownOfTotal) {
       // Saved in the background: the first paint needn't wait for IndexedDB.
       arenaDB.saveLayout(slug, STATE.cachedBlockPositions, STATE.cachedBlockOrder).catch(() => {});
       arenaDB.saveChannel(slug, blocks).catch((error) => {
@@ -384,6 +438,7 @@ async function loadChannelFromApi(slug, cacheable) {
 
     startBlockLoading();
     applySavedLayoutMode();
+    if (STATE.flow) refreshFlowPattern();
     outputLog(`[API] Successfully loaded ${blocks.length} blocks`);
     return true;
   } catch (error) {
@@ -669,6 +724,16 @@ async function main() {
   initHeaderBar();
   initEmbedHeader();
   initAccount();
+
+  // File mode needs the deferred code (config.js) before the first
+  // navigation. Other views start without it; the app loads it right away,
+  // an embed only if it switches to File mode.
+  const view = parseViewHash(window.location.hash);
+  if ((view.mode || getSavedLayoutMode()) === "file") {
+    await loadLazyCode().catch((error) => console.error(error));
+  } else if (!IS_EMBED) {
+    loadLazyCode().catch((error) => console.error(error));
+  }
   router.init();
   initBlockLimitWarning();
 

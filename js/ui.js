@@ -376,6 +376,118 @@ function navigateToUser(userSlug, event = null) {
   if (userSlug) openSlugFromDetail(`@${userSlug}`, event);
 }
 
+function paneEl(tag, className, text) {
+  const element = document.createElement(tag);
+  if (className) element.className = className;
+  if (text !== undefined) element.textContent = text;
+  return element;
+}
+
+// ⌘/Ctrl-click or middle-click opens beside, as a browser opens a new tab.
+function wantsNewPane(event) {
+  return Boolean(PANES.active && event && (event.metaKey || event.ctrlKey || event.button === 1));
+}
+
+// Middle-click opens in a new pane. The mousedown is stopped so the browser
+// doesn't start autoscroll.
+function bindMiddleClickNewPane(element, getSlug, options = {}) {
+  element.addEventListener("mousedown", (event) => {
+    if (event.button === 1 && PANES.active) event.preventDefault();
+  });
+  element.addEventListener("auxclick", (event) => {
+    if (event.button !== 1 || !PANES.active) return;
+    const slug = typeof getSlug === "function" ? getSlug(event) : getSlug;
+    if (!slug) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const resolved = typeof options === "function" ? options(event) : options;
+    openInNewPane(slug, resolved);
+  });
+}
+
+// A channel list row: the title (coloured by visibility) and "N blocks ·
+// <time>", for the suggestions and the empty pane's lists.
+function appendChannelRow(row, channel, time, [titleClass, countClass]) {
+  const title = paneEl("span", titleClass, channel.title || channel.slug || "Untitled Channel");
+  const visibilityClass = getVisibilityClass(channel.visibility);
+  if (visibilityClass) title.classList.add(visibilityClass);
+  const parts = [];
+  if (Number.isFinite(channel.counts?.contents)) parts.push(`${channel.counts.contents} blocks`);
+  const ago = time ? formatRelativeTime(time) : "";
+  if (ago) parts.push(ago);
+  row.append(title, paneEl("span", countClass, parts.join(" · ")));
+}
+
+// One "your channels" / "following" / "recent" group of a channel list, for
+// the top bar's dropdown and the pane suggestions. `onRow` wires each row.
+function renderChannelGroup(container, label, cache, { filter = "", failed = false, excludeSlug = null, emptyText = "nothing here yet", loadMore = null, onRow }) {
+  container.appendChild(paneEl("div", "channel-dropdown-header", label));
+  if (!cache || (cache.loading && !cache.items?.length)) {
+    container.appendChild(paneEl("div", "channel-dropdown-hint", failed ? "couldn't load" : "loading..."));
+    return;
+  }
+  const channels = filterChannels(cache.items || [], filter)
+    .filter((channel) => excludeSlug == null || String(channel.slug || channel.id) !== String(excludeSlug));
+  if (!channels.length) {
+    container.appendChild(paneEl("div", "channel-dropdown-hint", filter ? "no matches" : emptyText));
+  }
+  channels.forEach((channel) => {
+    const row = paneEl("button", "channel-dropdown-item");
+    row.type = "button";
+    row.dataset.slug = channel.slug || String(channel.id);
+    appendChannelRow(row, channel, label === "recent" ? channel.visitedAt : null, ["channel-dropdown-title", "channel-dropdown-count"]);
+    onRow(row);
+    container.appendChild(row);
+  });
+  if (loadMore && cache.meta?.has_more_pages) {
+    const more = paneEl("button", "channel-dropdown-load-more",
+      cache.loading ? "loading..." : `load more (${cache.items.length}/${cache.meta.total_count})`);
+    more.type = "button";
+    more.disabled = Boolean(cache.loading);
+    more.addEventListener("click", loadMore);
+    container.appendChild(more);
+  }
+}
+
+// A target showDetailView() accepts for a block that has no DOM element
+// (flow mode draws on a canvas).
+function detailTargetFor(block) {
+  return { dataset: { blockId: canvasKey(block) }, style: { display: "" } };
+}
+
+// The block a detail view was opened from, for its action buttons.
+function recordDetailSource(element, blockId) {
+  STATE.detailSource = { element, blockId: String(blockId) };
+}
+
+// Skipped: opening (you're already in the details), connect (the detail view
+// has its own "+ Connect..."), and the are.na link (the ✶✶ logo).
+// Menu entries say for themselves whether they belong in the detail view
+// (detail: false) and whether it stays open after (keepsDetail), so renaming
+// a label can't change which buttons appear.
+function appendDetailActions(container, item) {
+  if (IS_EMBED) return;
+  // The menus are in the deferred code (config.js): add the buttons once it's in.
+  if (!lazyCodeLoaded) {
+    loadLazyCode().then(() => appendDetailActions(container, item), () => {});
+    return;
+  }
+  const entries = (detailMenuFor(item) || [])
+    .filter((entry) => entry && entry !== "-" && !entry.disabled && entry.detail !== false);
+  entries.forEach((entry) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = `detail-action-button detail-action-secondary${entry.danger ? " detail-action-danger" : ""}`;
+    button.textContent = entry.label;
+    button.addEventListener("click", () => {
+      // Edits and moves change what the details show; close them first.
+      if (!entry.keepsDetail) closeAllDetailViews();
+      entry.action();
+    });
+    container.appendChild(button);
+  });
+}
+
 // File mode is open, so channels can open beside the current one.
 function canOpenPanes() {
   return PANES.active;
@@ -1073,6 +1185,8 @@ async function connectItemToChannel(item, connectableType, channel, row) {
   const info = row.querySelector(".list-row-info");
   const originalInfo = info.textContent;
   info.textContent = "connecting...";
+  // Undo and File mode's bookkeeping are in the deferred code.
+  await loadLazyCode();
 
   // Same undo history as every other change (toast, ⌘Z / ⌘⇧Z).
   const entry = beginHistoryEntry(`connected "${getFileTitle(item)}" to "${channel.title || "channel"}"`);
@@ -1419,6 +1533,7 @@ function showHelpView() {
         <li><b>share this view</b> in the ✶✶ menu has <b>copy link</b>, <b>copy iframe embed code</b> and <b>preview embed</b></li>
         <li>Opening a shared link shows its view in that tab only and doesn't change your saved mode or layout. A shared File layout opens at most 4 panes; <b>keep this layout</b> in the notice makes it yours, <b>restore mine</b> brings yours back</li>
         <li>An embed (a link with <b>&amp;embed</b>) is read only and shows one channel: no login, address field, surfing or editing, and nothing is saved. Its ↗ button and the ✶✶ menu open the full view in a new tab, and so does clicking another channel</li>
+        <li>An embed is built to load fast: it shows a big channel's newest 100 blocks (300 in flow), and <b>see all ↗</b> in the corner opens the rest</li>
       </ul>
       <h2>Logging in</h2>
       <ul>
@@ -1775,6 +1890,7 @@ function setLayoutMode(mode) {
 
   prefSet("layoutMode", mode);
   syncViewUrl();
+  updateEmbedShownNote();
 
   const previousMode = STATE.layoutMode;
 
@@ -1807,7 +1923,7 @@ function setLayoutMode(mode) {
   setLayoutButtonText(mode);
 
   if (mode === "file") {
-    enterPanesMode(STATE.channelSlugs[0] || null);
+    enterFileMode();
   } else if (mode === "flow") {
     enterFlowMode();
   } else {
@@ -1820,6 +1936,15 @@ function setLayoutMode(mode) {
       tileBlocks();
     }
   }
+}
+
+// File mode's code is deferred (config.js): open it once that's loaded, if
+// File mode is still what's asked for by then.
+function enterFileMode() {
+  const slug = STATE.channelSlugs[0] || null;
+  loadLazyCode().then(() => {
+    if (getSavedLayoutMode() === "file" && !PANES.active) enterPanesMode(slug);
+  }, () => showToast({ message: "File mode couldn't load. Check your connection and try again.", seconds: 5 }));
 }
 
 // Re-apply the persisted layout mode after a channel's blocks have been
@@ -1836,7 +1961,7 @@ function applySavedLayoutMode() {
   }
 
   if (mode === "file") {
-    enterPanesMode(STATE.channelSlugs[0] || null);
+    enterFileMode();
   } else if (mode === "flow") {
     STATE.layoutMode = "flow";
     enterFlowMode();
@@ -2083,7 +2208,12 @@ function updateFlowImageMeasurement(block, width, height) {
   }
 }
 
-function buildFlowPattern() {
+// Blocks are placed newest first, each in the shortest column. With the
+// column count fixed (from the channel's size, STATE.flowColumnBasis, while
+// it's still arriving) and each block's height fixed for the session
+// (`heights`), placing more older blocks never moves the ones placed before:
+// flow can draw the newest page and fill in the rest around it.
+function buildFlowPattern(heights = new Map()) {
   const blocks = getOrderedFlowBlocks();
   const gap = getFlowGapPixels();
   const blockWidth = CONFIG.flowBlockWidth;
@@ -2091,7 +2221,8 @@ function buildFlowPattern() {
   // Size the repeating organism from its content instead of the viewport.
   // A square-root column count keeps the number of columns and the average
   // number of blocks per column near one another.
-  const columnCount = Math.max(1, Math.ceil(Math.sqrt(blocks.length)));
+  const count = Math.max(blocks.length, STATE.flowColumnBasis || 0);
+  const columnCount = Math.max(1, Math.ceil(Math.sqrt(count)));
   const columns = Array.from({ length: columnCount }, (_, index) => ({
     index,
     x: index * columnPitch,
@@ -2099,7 +2230,8 @@ function buildFlowPattern() {
     items: [],
   }));
 
-  blocks.forEach((block, index) => {
+  for (let index = blocks.length - 1; index >= 0; index -= 1) {
+    const block = blocks[index];
     let column = 0;
     for (let current = 1; current < columns.length; current += 1) {
       if (columns[current].height < columns[column].height) {
@@ -2107,11 +2239,14 @@ function buildFlowPattern() {
       }
     }
 
-    const height = estimateFlowBlockHeight(block);
+    const key = canvasKey(block);
+    if (!heights.has(key)) heights.set(key, estimateFlowBlockHeight(block));
+    const height = heights.get(key);
     const y = columns[column].height;
 
     columns[column].items.push({
       block,
+      key,
       blockIndex: index,
       y,
       width: blockWidth,
@@ -2119,7 +2254,7 @@ function buildFlowPattern() {
     });
 
     columns[column].height += height + gap;
-  });
+  }
 
   // Each item already contributes a trailing gap above (height + gap), so the
   // last item's trailing gap is exactly the seam between one vertical cycle and
@@ -2132,7 +2267,16 @@ function buildFlowPattern() {
     columns,
     width: columnCount * columnPitch,
     hasItems: columns.some((column) => column.items.length > 0),
+    heights,
   };
+}
+
+// More of the channel arrived: place it around what's already drawn.
+function refreshFlowPattern() {
+  const flow = STATE.flow;
+  if (!flow) return;
+  flow.pattern = buildFlowPattern(flow.pattern.heights);
+  renderFlowViewport();
 }
 
 // The header bar's height (--header-height in theme.css, 35px when unset).
@@ -2723,7 +2867,7 @@ function getVisibleFlowPlacements(buffer) {
             continue;
           }
 
-          placements.push({ key: `${tileX}:${column.index}:${cycleY}:${item.blockIndex}`, item, x: screenX, y: screenY });
+          placements.push({ key: `${tileX}:${column.index}:${cycleY}:${item.key}`, item, x: screenX, y: screenY });
         }
       }
     });
