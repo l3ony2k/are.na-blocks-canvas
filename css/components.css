@@ -1285,8 +1285,14 @@ a.detail-action-button:hover {
 /* --- Embed (#…&embed): one channel, read only --------------------------------
    The top bar stays; the title is a label, ↗ opens the full app, and the
    controls that edit or surf are gone. */
-.embed #channel-title-display {
-    border-right: 1px solid var(--control-border);
+/* A plain title like File mode's pane titles: no field border or fill, so
+   it doesn't look like it can be clicked or typed in. The visibility color
+   stays on the text. (#channel-input-group matches the status rules'
+   specificity; this comes later, so it wins.) */
+.embed #channel-input-group #channel-title-display {
+    padding: 2px 6px 2px 0;
+    background: transparent;
+    border-color: transparent;
     cursor: default;
 }
 
