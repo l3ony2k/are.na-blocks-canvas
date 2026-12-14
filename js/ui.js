@@ -383,6 +383,22 @@ function paneEl(tag, className, text) {
   return element;
 }
 
+// Facts about one thing side by side ("288 blocks", "closed", "by lok"):
+// each is its own element, set apart by space (.meta-list in CSS) rather
+// than by a separator character. Strings become spans; nodes go in as is.
+function fillMetaList(element, parts) {
+  element.classList.add("meta-list");
+  element.replaceChildren(...parts.filter(Boolean)
+    .map((part) => (part instanceof Node ? part : paneEl("span", "", part))));
+  return element;
+}
+
+// A channel's visibility as a small outlined tag ("open", "closed", "private").
+function visibilityTag(visibility) {
+  const status = getChannelVisibilityStatus(visibility);
+  return status ? paneEl("span", "meta-tag", status.toLowerCase()) : null;
+}
+
 // ⌘/Ctrl-click or middle-click opens beside, as a browser opens a new tab.
 function wantsNewPane(event) {
   return Boolean(PANES.active && event && (event.metaKey || event.ctrlKey || event.button === 1));
@@ -405,17 +421,19 @@ function bindMiddleClickNewPane(element, getSlug, options = {}) {
   });
 }
 
-// A channel list row: the title (coloured by visibility) and "N blocks ·
-// <time>", for the suggestions and the empty pane's lists.
-function appendChannelRow(row, channel, time, [titleClass, countClass]) {
+// A channel list row: the title (coloured by visibility), its size, and
+// when it was visited or updated (`when`: "visitedAt" or "updatedAt"), for
+// the suggestions and the empty pane's lists.
+const CHANNEL_ROW_TIMES = { visitedAt: "visited", updatedAt: "updated" };
+
+function appendChannelRow(row, channel, when, [titleClass, countClass]) {
   const title = paneEl("span", titleClass, channel.title || channel.slug || "Untitled Channel");
   const visibilityClass = getVisibilityClass(channel.visibility);
   if (visibilityClass) title.classList.add(visibilityClass);
-  const parts = [];
-  if (Number.isFinite(channel.counts?.contents)) parts.push(`${channel.counts.contents} blocks`);
-  const ago = time ? formatRelativeTime(time) : "";
-  if (ago) parts.push(ago);
-  row.append(title, paneEl("span", countClass, parts.join(" · ")));
+  const count = Number.isFinite(channel.counts?.contents) ? `${channel.counts.contents} blocks` : null;
+  const ago = when ? formatRelativeTime(channel[when]) : "";
+  const time = ago && CHANNEL_ROW_TIMES[when] ? `${CHANNEL_ROW_TIMES[when]} ${ago}` : ago;
+  row.append(title, fillMetaList(paneEl("span", countClass), [count, time]));
 }
 
 // One "your channels" / "following" / "recent" group of a channel list, for
@@ -435,7 +453,7 @@ function renderChannelGroup(container, label, cache, { filter = "", failed = fal
     const row = paneEl("button", "channel-dropdown-item");
     row.type = "button";
     row.dataset.slug = channel.slug || String(channel.id);
-    appendChannelRow(row, channel, label === "recent" ? channel.visitedAt : null, ["channel-dropdown-title", "channel-dropdown-count"]);
+    appendChannelRow(row, channel, label === "recent" ? "visitedAt" : null, ["channel-dropdown-title", "channel-dropdown-count"]);
     onRow(row);
     container.appendChild(row);
   });
@@ -667,14 +685,14 @@ function updateChannelInputDisplay() {
     if (info.counts?.contents != null) {
       metaParts.push(`${info.counts.contents} blocks`);
     }
-    metaParts.push(getChannelVisibilityStatus(info.visibility) || "Channel");
+    metaParts.push(visibilityTag(info.visibility));
     if (info.owner?.name) {
       metaParts.push(`by ${info.owner.name}`);
     }
   } else {
     metaParts = [slug, "loading..."];
   }
-  meta.textContent = metaParts.filter(Boolean).join(" · ");
+  fillMetaList(meta, metaParts);
   setChannelInputStatus(group, info?.visibility);
 }
 
@@ -876,14 +894,10 @@ function buildConnectionRow(channel) {
 
   const info = document.createElement("span");
   info.className = "connection-info";
-  const parts = [];
-  if (channel.owner?.name) {
-    parts.push(channel.owner.name);
-  }
-  if (channel.counts?.contents != null) {
-    parts.push(`${channel.counts.contents} blocks`);
-  }
-  info.textContent = parts.join(" · ");
+  fillMetaList(info, [
+    channel.owner?.name ? `by ${channel.owner.name}` : null,
+    channel.counts?.contents != null ? `${channel.counts.contents} blocks` : null,
+  ]);
 
   row.append(title, info);
   row.addEventListener("click", (event) => {

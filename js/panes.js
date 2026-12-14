@@ -1284,7 +1284,7 @@ function renderPickerLists(pane, lists, settled = false) {
     }
     items.slice(0, limit || items.length).forEach((channel) => {
       const row = paneButton("", `Open ${channel.title || channel.slug}`, () => openInPane(pane, channel.slug), "pane-picker-row");
-      appendChannelRow(row, channel, channel[when], ["pane-picker-name", "pane-picker-count"]);
+      appendChannelRow(row, channel, when, ["pane-picker-name", "pane-picker-count"]);
       section.appendChild(row);
     });
 
@@ -1307,7 +1307,7 @@ function renderPickerLists(pane, lists, settled = false) {
 
   if (loggedIn) {
     const userRef = STATE.currentUser?.slug || STATE.currentUser?.id;
-    addSection("your channels · last updated", STATE.myChannels, {
+    addSection("your channels", STATE.myChannels, {
       when: "updatedAt",
       emptyText: "no channels yet",
       loadMore: () => loadMoreChannelGroup("myChannels", (page) =>
@@ -2160,12 +2160,13 @@ function updateBlockDropTarget(event) {
     drag.noDropReason = null;
   }
   drag.target = target;
-  const label = !target
-    ? drag.noDropReason || "no drop"
+  // A sentence says what a drop here does: "move 3 items to Inspiration".
+  const items = itemsNoun(drag.items.length);
+  drag.badge.textContent = !target
+    ? `can't drop here: ${drag.noDropReason || "not a channel you can add to"}`
     : target.action === "reorder"
-      ? "reorder"
-      : `${target.action} → ${channelName(target.channel)}`;
-  drag.badge.textContent = `${itemsNoun(drag.items.length)} · ${label}`;
+      ? `reorder ${items}`
+      : `${target.action} ${items} to ${channelName(target.channel)}`;
   drag.ghost.dataset.action = target ? target.action : "none";
 }
 

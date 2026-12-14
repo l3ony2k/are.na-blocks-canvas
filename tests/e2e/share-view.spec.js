@@ -112,7 +112,7 @@ test.describe('embed', () => {
 
     await page.locator('#app-menu-button').click();
     const menu = page.locator('#app-menu');
-    await expect(menu).toContainText('embed · read only');
+    await expect(menu).toContainText('read-only embed');
     await expect(menu).toContainText('open full view ↗');
     await expect(menu).not.toContainText('log in');
     await expect(menu).not.toContainText('random surf');

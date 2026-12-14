@@ -28,6 +28,14 @@ function formatFileDate(value, dateOnly = false) {
   return dateOnly ? day : `${day} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
 }
 
+// "Mar 3", or "Mar 3, 2024" when it isn't this year (the reader's locale).
+function formatCardDate(value) {
+  const date = value ? new Date(value) : null;
+  if (!date || Number.isNaN(date.getTime())) return "";
+  const thisYear = date.getFullYear() === new Date().getFullYear();
+  return date.toLocaleDateString(undefined, { month: "short", day: "numeric", ...(thisYear ? {} : { year: "numeric" }) });
+}
+
 function getFileThumbnailVersion(block) {
   const versions = block.coverImageVersions || block.imageVersions;
   return versions?.square || versions?.thumb || versions?.preview || versions?.display || versions?.large || versions?.original || null;
@@ -206,14 +214,25 @@ function buildFileGridCard(block, size, preview = null) {
   const titleText = getFileTitle(block);
   const title = paneEl("div", "file-item-title", titleText);
   title.title = titleText;
-  const basicMeta = paneEl("div", "file-item-meta file-basic-meta", `${block.kind || "unknown"} · ${getFileAuthor(block)}`);
-  const details = [];
-  if (Number.isFinite(block.counts?.channels)) details.push(`${block.counts.channels} channels`);
+  const author = getFileAuthor(block);
   const comments = block.commentCount ?? block.counts?.comments;
-  if (Number.isFinite(comments)) details.push(`${comments} comments`);
-  if (details.length) basicMeta.appendChild(paneEl("span", "file-grid-stats", ` · ${details.join(" · ")}`));
-  const dates = paneEl("div", "file-item-meta file-grid-details",
-    `A ${formatFileDate(getFileAddedDate(block), true)} · U ${formatFileDate(block.updatedAt, true)}`);
+  // Small cards hide the counts (.file-grid-stats).
+  const stats = (count, noun) => (Number.isFinite(count) ? paneEl("span", "file-grid-stats", `${count} ${noun}`) : null);
+  const basicMeta = fillMetaList(paneEl("div", "file-item-meta file-basic-meta"), [
+    block.kind || "unknown",
+    author !== "—" ? `by ${author}` : null,
+    stats(block.counts?.channels, "channels"),
+    stats(comments, "comments"),
+  ]);
+  // Short dates fit both on a card ("added Jan 1  updated Mar 3"); the
+  // exact ones are in the tooltip and in list view.
+  const added = getFileAddedDate(block);
+  const dated = (verb, value) => (formatCardDate(value) ? `${verb} ${formatCardDate(value)}` : null);
+  const dates = fillMetaList(paneEl("div", "file-item-meta file-grid-details"), [
+    dated("added", added),
+    dated("updated", block.updatedAt),
+  ]);
+  dates.title = `added ${formatFileDate(added)}\nupdated ${formatFileDate(block.updatedAt)}`;
   const text = paneEl("div", "file-card-text");
   text.append(title, basicMeta, dates);
   card.append(previewWrap, text);

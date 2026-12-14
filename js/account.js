@@ -253,7 +253,7 @@ function makeSubmenuRow(label, annotation, onClick, labelClassName = "") {
 
 // An embed's menu: what this is, and the way out to the full app.
 function rebuildEmbedMenu(menu) {
-  menu.appendChild(makeMenuHint("embed · read only"));
+  menu.appendChild(makeMenuHint("read-only embed"));
   menu.appendChild(makeMenuItem("open full view ↗", () => openInFullApp()));
   const channel = STATE.currentChannelInfo;
   if (channel?.arenaUrl) {
