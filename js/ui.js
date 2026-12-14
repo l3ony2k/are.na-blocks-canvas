@@ -1309,18 +1309,37 @@ function showAboutView() {
     arenaHref: "https://www.are.na/lok",
   });
 
+  // An embed has no help entry and can't surf: point to the full app instead.
+  const embedNote = IS_EMBED
+    ? `<p class="about-embed-note">You're looking at a read-only embed of one channel. <a data-about-link="full" target="_blank" rel="noopener">Open the full view ↗</a> to drag blocks, switch modes, surf between channels and log in.</p>`
+    : "";
+  const helpPointer = IS_EMBED
+    ? `<p>Want to explore on your own? Visit <a data-about-link="home" target="_blank" rel="noopener"></a> and enter any channel.</p>`
+    : `<p>Looking for instructions? Open <i>help</i> from the ✶✶ menu.</p>`;
+
   detailContent.innerHTML = `
     <div class="detail-prose">
+      ${embedNote}
       <p><i>Are.na Blocks Canvas</i> is a tool for visually browsing Are.na content. It provides a unique, interactive interface to explore, wander, and surf between channels.</p>
       <h2>What is Are.na?</h2>
       <p>Are.na is an interest-based social network where users can create and join various channels to share and discover content.</p>
       <p>Visit <a href="https://are.na" target="_blank">are.na</a> to create an account.</p>
       <h2>Philosophy</h2>
       <p>Built with 0 productivity in mind: Are.na feels like a park to me, where you can wander around without much purpose but discover interesting content. Therefore, this project is also meant for casual exploration.</p>
-      <p>Looking for instructions? Open <i>help</i> from the ✶✶ menu.</p>
+      <h2>Sharing</h2>
+      <p>Every view has its own link: the channel, the mode, where you are in flow, the open block and File mode's panes. Send it to someone and they see what you see, in their own theme. <i>share this view</i> in the ✶✶ menu copies the link, or an iframe code to embed a read-only copy of the channel on your own site.</p>
+      ${helpPointer}
       <p>This project is <a href="https://github.com/l3ony2k/are.na-blocks-canvas" target="_blank">open source</a>. Contributions and feedback are welcome.</p>
     </div>
   `;
+
+  const fullLink = detailContent.querySelector('[data-about-link="full"]');
+  if (fullLink) fullLink.href = fullAppLink();
+  const homeLink = detailContent.querySelector('[data-about-link="home"]');
+  if (homeLink) {
+    homeLink.href = location.origin + location.pathname;
+    homeLink.textContent = location.host;
+  }
 
   detailMeta.innerHTML = `
     <div class="meta-item">
@@ -1331,10 +1350,16 @@ function showAboutView() {
     </div>
   `;
 
-  detailMeta.querySelector('[data-app-user="lok"]')?.addEventListener("click", (event) => {
-    event.preventDefault();
-    previewUser("lok", { stacked: true });
-  });
+  const creditLink = detailMeta.querySelector('[data-app-user="lok"]');
+  if (IS_EMBED) {
+    // No surfing inside an embed: the credit goes to are.na in a new tab.
+    Object.assign(creditLink, { href: "https://www.are.na/lok", target: "_blank", rel: "noopener" });
+  } else {
+    creditLink.addEventListener("click", (event) => {
+      event.preventDefault();
+      previewUser("lok", { stacked: true });
+    });
+  }
 }
 
 function showHelpView() {
@@ -1386,7 +1411,14 @@ function showHelpView() {
         <li>The ✶✶ logo in any detail panel links to that content on are.na</li>
         <li><b>random surf</b> in the ✶✶ menu picks a random block and follows a random connection</li>
         <li><b>recently surfed</b> in the ✶✶ menu takes you back to where you have been</li>
-        <li>The address bar always holds the view you're looking at (mode, flow position, open block, File panes), so copying it shares the same view. <b>share this view</b> in the ✶✶ menu copies that link, or an iframe code for a read-only embed</li>
+      </ul>
+      <h2>Sharing and embedding</h2>
+      <ul>
+        <li>The address bar always holds the view you're looking at: the channel, the mode, tidy, where you are in flow and how far you've zoomed, the open block, and File mode's panes. Copy it to share exactly that view</li>
+        <li>Block positions you dragged by hand and your theme stay yours; a shared canvas link opens the channel in canvas mode with the visitor's own arrangement</li>
+        <li><b>share this view</b> in the ✶✶ menu has <b>copy link</b>, <b>copy iframe embed code</b> and <b>preview embed</b></li>
+        <li>Opening a shared link shows its view in that tab only and doesn't change your saved mode or layout. A shared File layout opens at most 4 panes; <b>keep this layout</b> in the notice makes it yours, <b>restore mine</b> brings yours back</li>
+        <li>An embed (a link with <b>&amp;embed</b>) is read only and shows one channel: no login, address field, surfing or editing, and nothing is saved. Its ↗ button and the ✶✶ menu open the full view in a new tab, and so does clicking another channel</li>
       </ul>
       <h2>Logging in</h2>
       <ul>
