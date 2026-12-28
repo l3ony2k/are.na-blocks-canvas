@@ -73,8 +73,7 @@
     width: 100%;
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 10px;
+    gap: 8px;
     text-align: left;
     background: none;
     border: none;
@@ -96,7 +95,9 @@
     white-space: nowrap;
 }
 
-.app-menu-item .submenu-arrow {    flex-shrink: 0;
+.app-menu-item .submenu-arrow {
+    margin-left: auto;
+    flex-shrink: 0;
     color: var(--lok-muted);
 }
 
@@ -166,6 +167,9 @@
 }
 
 .app-submenu button {
+    display: flex;
+    align-items: center;
+    gap: 8px;
     width: 100%;
     text-align: left;
     background: none;
@@ -186,12 +190,10 @@
 }
 
 .app-menu-avatar {
-    width: 16px;
-    height: 16px;
+    width: 14px;
+    height: 14px;
+    flex: none;
     object-fit: cover;
-    border: 1px solid var(--lok-line-inner);
-    vertical-align: -3px;
-    margin-right: 6px;
 }
 
 /* Submenu row with a dim right-aligned annotation (relative time) */
@@ -1283,30 +1285,50 @@ a.detail-action-button:hover {
     background: var(--lok-row-hover);
 }
 
-/* What is chosen has a tick; the others keep its place free. */
-.pick-menu button::before {
+/* The icon stands left, the tick of what is chosen right. */
+.pick-menu button::after {
     content: "";
     flex: none;
     width: 12px;
     height: 12px;
+    margin-left: auto;
 }
 
-.pick-menu button[aria-checked="true"]::before {
+.pick-menu button[aria-checked="true"]::after {
     background: currentColor;
     mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='square'%3E%3Cpath d='m2 6.5 2.5 2.5L10 3.5'/%3E%3C/svg%3E");
 }
 
+.lok-icon {
+    width: 14px;
+    height: 14px;
+    flex: none;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
+    stroke-linecap: square;
+}
+
+#tile-button,
+#theme-toggle {
+    gap: 6px;
+}
+
+#more-menu button {
+    gap: 8px;
+}
+
 /* A taste of each colour set, in its own colours */
 .pick-menu i {
-    margin-left: auto;
-    width: 12px;
-    height: 12px;
+    flex: none;
+    width: 14px;
+    height: 14px;
     background: linear-gradient(135deg, var(--lok-bg) 50%, var(--lok-muted) 50%);
     border: 1px solid var(--lok-line-outer);
 }
 
 .pick-menu-head {
-    padding: 8px 10px 4px 30px;
+    padding: 8px 10px 4px;
     font-size: 11px;
     color: var(--lok-muted);
 }

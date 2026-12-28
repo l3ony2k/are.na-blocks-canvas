@@ -3,6 +3,7 @@
 ## 5.1.0 — 2026-12-28
 
 - The theme button opens a menu: system, light or dark, and four color sets (default, soft, cold, warm).
+- Icons in the app, mode and theme menus and on their buttons.
 - One look with the other lok sites: Ioskeley Mono, a softer dot grid, slim window title bars, lighter shadows and backdrops, one button height per bar, ticks in menus.
 - Quiet text is readable now: it was faded with transparency, down to a contrast of 2.1 in light mode.
 - Dialogs put the main action last, with cancel before it.

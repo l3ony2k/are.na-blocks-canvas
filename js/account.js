@@ -133,12 +133,12 @@ function closeAppMenu() {
     .setAttribute("aria-expanded", "false");
 }
 
-function makeMenuItem(label, onClick) {
+function makeMenuItem(label, onClick, icon) {
   const item = document.createElement("div");
   item.className = "app-menu-item";
   const button = document.createElement("button");
   button.type = "button";
-  button.textContent = label;
+  button.append(lokIcon(icon), label);
   button.addEventListener("click", (event) => {
     closeAppMenu();
     onClick(event);
@@ -169,9 +169,11 @@ function makeSubmenuItem(label, options = {}) {
     avatar.className = "app-menu-avatar";
     avatar.src = options.avatarUrl;
     avatar.alt = "";
-    text.appendChild(avatar);
+    button.appendChild(avatar);
+  } else {
+    button.appendChild(lokIcon(options.icon));
   }
-  text.appendChild(document.createTextNode(label));
+  text.textContent = label;
 
   const arrow = document.createElement("span");
   arrow.className = "submenu-arrow";
@@ -217,10 +219,11 @@ function makeMenuHint(text) {
   return hint;
 }
 
-function makeSubmenuAction(label, onClick) {
+function makeSubmenuAction(label, onClick, icon) {
   const button = document.createElement("button");
   button.type = "button";
-  button.textContent = label;
+  if (icon) button.append(lokIcon(icon));
+  button.append(label);
   button.addEventListener("click", (event) => {
     closeAppMenu();
     onClick(event);
@@ -254,14 +257,14 @@ function makeSubmenuRow(label, annotation, onClick, labelClassName = "") {
 // An embed's menu: what this is, and the way out to the full app.
 function rebuildEmbedMenu(menu) {
   menu.appendChild(makeMenuHint("read-only embed"));
-  menu.appendChild(makeMenuItem("open full view ↗", () => openInFullApp()));
+  menu.appendChild(makeMenuItem("open full view ↗", () => openInFullApp(), "external"));
   const channel = STATE.currentChannelInfo;
   if (channel?.arenaUrl) {
-    menu.appendChild(makeMenuItem("view on are.na ↗", () => window.open(channel.arenaUrl, "_blank", "noopener")));
+    menu.appendChild(makeMenuItem("view on are.na ↗", () => window.open(channel.arenaUrl, "_blank", "noopener"), "external"));
   }
   menu.appendChild(makeSeparator());
-  menu.appendChild(makeMenuItem("channel info", showCurrentChannelDetail));
-  menu.appendChild(makeMenuItem("about", showAboutView));
+  menu.appendChild(makeMenuItem("channel info", showCurrentChannelDetail, "info"));
+  menu.appendChild(makeMenuItem("about", showAboutView, "about"));
 }
 
 function rebuildAppMenu() {
@@ -272,40 +275,40 @@ function rebuildAppMenu() {
     return;
   }
 
-  menu.appendChild(makeMenuItem("channel info", showCurrentChannelDetail));
-  const share = makeSubmenuItem("share this view");
-  share.submenu.appendChild(makeSubmenuAction("copy link", copyViewLink));
-  share.submenu.appendChild(makeSubmenuAction("copy iframe embed code", copyEmbedCode));
-  share.submenu.appendChild(makeSubmenuAction("preview embed ↗", () => window.open(viewLink({ ...currentView(), embed: true }), "_blank", "noopener")));
+  menu.appendChild(makeMenuItem("channel info", showCurrentChannelDetail, "info"));
+  const share = makeSubmenuItem("share this view", { icon: "share" });
+  share.submenu.appendChild(makeSubmenuAction("copy link", copyViewLink, "link"));
+  share.submenu.appendChild(makeSubmenuAction("copy iframe embed code", copyEmbedCode, "code"));
+  share.submenu.appendChild(makeSubmenuAction("preview embed", () => window.open(viewLink({ ...currentView(), embed: true }), "_blank", "noopener"), "external"));
   menu.appendChild(share.item);
-  const history = makeSubmenuItem("recently surfed");
+  const history = makeSubmenuItem("recently surfed", { icon: "history" });
   history.submenu.appendChild(makeMenuHint("loading..."));
   populateHistorySubmenu(history.submenu);
   menu.appendChild(history.item);
-  menu.appendChild(makeMenuItem("random surf", startRandomSurf));
+  menu.appendChild(makeMenuItem("random surf", startRandomSurf, "random"));
   menu.appendChild(makeSeparator());
 
   if (isLoggedIn()) {
-    menu.appendChild(makeMenuItem("feed", (event) => openFromMenu("!feed", event)));
+    menu.appendChild(makeMenuItem("feed", (event) => openFromMenu("!feed", event), "feed"));
     const { slug, name, avatar } = STATE.currentUser;
-    const account = makeSubmenuItem(name || slug || "account", { avatarUrl: avatar });
-    const actions = [["my channels", openMyChannelsDropdown]];
+    const account = makeSubmenuItem(name || slug || "account", { avatarUrl: avatar, icon: "user" });
+    const actions = [["my channels", openMyChannelsDropdown, "channels"]];
     if (slug) {
       actions.push(
-        ["browse my profile", (event) => openFromMenu(`@${slug}`, event)],
-        ["profile on are.na", () => window.open(`https://www.are.na/${slug}`, "_blank")],
+        ["browse my profile", (event) => openFromMenu(`@${slug}`, event), "user"],
+        ["profile on are.na", () => window.open(`https://www.are.na/${slug}`, "_blank"), "external"],
       );
     }
-    actions.push(["log out", clearAuth]);
-    actions.forEach(([label, run]) => account.submenu.appendChild(makeSubmenuAction(label, run)));
+    actions.push(["log out", clearAuth, "logout"]);
+    actions.forEach(([label, run, icon]) => account.submenu.appendChild(makeSubmenuAction(label, run, icon)));
     menu.appendChild(account.item);
   } else {
-    menu.appendChild(makeMenuItem("log in", openLoginDialog));
+    menu.appendChild(makeMenuItem("log in", openLoginDialog, "login"));
   }
 
   menu.appendChild(makeSeparator());
-  menu.appendChild(makeMenuItem("help", showHelpView));
-  menu.appendChild(makeMenuItem("about", showAboutView));
+  menu.appendChild(makeMenuItem("help", showHelpView, "help"));
+  menu.appendChild(makeMenuItem("about", showAboutView, "about"));
 }
 
 async function populateHistorySubmenu(submenu) {

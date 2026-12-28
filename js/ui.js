@@ -110,11 +110,9 @@ function unloadImage(image) {
 
 function updateThemeToggleText(theme) {
   const text = theme === "system" ? "sys" : theme.toLowerCase();
-  document.getElementById("theme-toggle").textContent = text;
-  const moreThemeButton = document.getElementById("more-theme-button");
-  if (moreThemeButton) {
-    moreThemeButton.textContent = text;
-  }
+  ["theme-toggle", "more-theme-button"].forEach((id) => {
+    document.getElementById(id)?.replaceChildren(lokIcon(theme), text);
+  });
 }
 
 // --- Detail panel stack -----------------------------------------------------
@@ -1736,16 +1734,50 @@ function handleGoButtonClick(event = null) {
   router.navigate(slug, true, true);
 }
 
+// Drawn like the other lok icons: a 16-unit grid, 1.5 lines, square ends.
+const LOK_ICONS = {
+  canvas: "M2.5 2.5h7v6h-7z M12 6h1.5v7.5h-8V11", // blocks lying over each other
+  flow: "M2.5 2.5h4v6h-4z M2.5 11.5h4v2h-4z M9.5 2.5h4v2h-4z M9.5 7.5h4v6h-4z", // columns of blocks
+  file: "M2 13V3h4.5L8 5h6v8z", // a folder
+  tidy: "M2.5 2.5h4v4h-4z M9.5 2.5h4v4h-4z M2.5 9.5h4v4h-4z M9.5 9.5h4v4h-4z",
+  shuffle: "M2 4.5h2.5l6 7H14 M2 11.5h2.5l1.7-2 M8.8 6.5l1.7-2H14 M12 2.5l2 2-2 2 M12 9.5l2 2-2 2",
+  system: "M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11 M8 2.5v11 M10 4v8 M12 5v6", // ex.st's theme button
+  light: "M5.5 5.5h5v5h-5z M8 1.5V2 M8 14v.5 M1.5 8H2 M14 8h.5 M3.4 3.4l.2.2 M12.4 12.4l.2.2 M12.6 3.4l-.2.2 M3.6 12.4l-.2.2",
+  dark: "M13 9.5A5.5 5.5 0 1 1 6.5 3 4.5 4.5 0 0 0 13 9.5z",
+  more: "M3.5 8h.01 M8 8h.01 M12.5 8h.01",
+  info: "M2.5 2.5h11v11h-11z M8 7.5V11 M8 5h.01",
+  share: "M8 10V2.5 M5 5l3-3 3 3 M3 8.5v5h10v-5",
+  history: "M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11z M8 5.5V8l2 1.5",
+  random: "M2.5 2.5h11v11h-11z M5.5 5.5h.01 M10.5 5.5h.01 M8 8h.01 M5.5 10.5h.01 M10.5 10.5h.01",
+  feed: "M3 4h10 M3 8h10 M3 12h6",
+  user: "M5.5 5a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0z M2.5 13.5c0-3 2-4 5.5-4s5.5 1 5.5 4",
+  login: "M9 2.5h4.5v11H9 M2 8h7.5 M6.5 5l3 3-3 3",
+  logout: "M7 2.5H2.5v11H7 M6.5 8H14 M11 5l3 3-3 3",
+  help: "M5.5 5.5A2.5 2.5 0 1 1 9 7.8c-.7.3-1 .8-1 1.7 M8 12.5h.01",
+  about: "M8 2.5v11 M3.2 5.2l9.6 5.6 M12.8 5.2l-9.6 5.6", // the app's star
+  link: "M6.5 9.5l3-3 M7.5 4.5L9 3a2.8 2.8 0 0 1 4 4l-1.5 1.5 M8.5 11.5L7 13a2.8 2.8 0 0 1-4-4l1.5-1.5",
+  code: "M5 4.5L1.5 8 5 11.5 M11 4.5L14.5 8 11 11.5 M9 3.5l-2 9",
+  external: "M9 2.5h4.5V7 M13 3L7.5 8.5 M6.5 3.5h-4v10h10v-4",
+  channels: "M2.5 2.5h11V6h-11z M2.5 10h11v3.5h-11z",
+};
+
+function lokIcon(name) {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 16 16");
+  svg.setAttribute("aria-hidden", "true");
+  svg.classList.add("lok-icon");
+  const path = document.createElementNS(ns, "path");
+  path.setAttribute("d", LOK_ICONS[name] || "");
+  svg.appendChild(path);
+  return svg;
+}
+
 function setLayoutButtonText(text) {
   const tileButton = document.getElementById("tile-button");
   const moreTileButton = document.getElementById("more-tile-button");
 
-  if (tileButton) {
-    tileButton.textContent = text;
-  }
-  if (moreTileButton) {
-    moreTileButton.textContent = text;
-  }
+  [tileButton, moreTileButton].forEach((button) => button?.replaceChildren(lokIcon(text), text));
   updateLayoutModeMenu(text);
 }
 
@@ -1877,17 +1909,19 @@ function initLayoutModeMenu() {
     closePickMenus();
   };
   // setLayoutMode ignores the mode already active.
-  LAYOUT_MODES.forEach((mode) => addPickMenuItem(menu, mode, { mode }, pick(() => setLayoutMode(mode))));
+  LAYOUT_MODES.forEach((mode) => {
+    addPickMenuItem(menu, mode, { mode }, pick(() => setLayoutMode(mode))).prepend(lokIcon(mode));
+  });
 
   // Canvas actions, shown while the canvas is the mode (also on right-click).
   addPickMenuDiv(menu, "pick-menu-separator").dataset.canvasAction = "true";
-  addPickMenuItem(menu, "tidy up", { canvasAction: "true" }, pick(tidyUpCanvas));
-  addPickMenuItem(menu, "shuffle", { canvasAction: "true" }, pick(shuffleCanvas));
+  addPickMenuItem(menu, "tidy up", { canvasAction: "true" }, pick(tidyUpCanvas)).prepend(lokIcon("tidy"));
+  addPickMenuItem(menu, "shuffle", { canvasAction: "true" }, pick(shuffleCanvas)).prepend(lokIcon("shuffle"));
   updateLayoutModeMenu(getSavedLayoutMode());
 }
 
 function toggleLayoutModeMenu(anchor) {
-  updateLayoutModeMenu(STATE.layoutMode);
+  // setLayoutButtonText keeps the tick with the button's label.
   togglePickMenu("layout-mode-menu", anchor);
 }
 
@@ -1905,13 +1939,15 @@ function initThemeMenu() {
   if (!menu || menu.dataset.initialized) return;
   menu.dataset.initialized = "true";
 
-  ["system", "light", "dark"].forEach((theme) => addPickMenuItem(menu, theme, { setTheme: theme }, () => applyTheme(theme)));
+  ["system", "light", "dark"].forEach((theme) => {
+    addPickMenuItem(menu, theme, { setTheme: theme }, () => applyTheme(theme)).prepend(lokIcon(theme));
+  });
   addPickMenuDiv(menu, "pick-menu-separator");
   addPickMenuDiv(menu, "pick-menu-head", "colors");
   ["default", "soft", "cold", "warm"].forEach((color) => {
     const swatch = document.createElement("i");
     swatch.dataset.color = color;
-    addPickMenuItem(menu, color, { setColor: color }, () => applyColor(color)).appendChild(swatch);
+    addPickMenuItem(menu, color, { setColor: color }, () => applyColor(color)).prepend(swatch);
   });
   updateThemeMenu();
 }
@@ -3577,6 +3613,7 @@ const moreButton = document.getElementById("more-button");
 const moreMenu = document.getElementById("more-menu");
 const moreTileButton = document.getElementById("more-tile-button");
 const moreThemeButton = document.getElementById("more-theme-button");
+document.getElementById("more-actions-button")?.prepend(lokIcon("more"));
 
 // Toggle more menu only when clicking the more button
 moreButton.addEventListener("click", (e) => {
