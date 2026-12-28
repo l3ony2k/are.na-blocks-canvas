@@ -4,7 +4,7 @@
 
 const VIEW_MENU_IGNORE =
   "#header-bar, .detail-view, .modal-dialog, #app-toast, #pane-workspace, .pane-menu, " +
-  ".file-dropdown-menu, #layout-mode-menu, input, textarea, select, a[href], [contenteditable='true']";
+  ".file-dropdown-menu, .pick-menu, input, textarea, select, a[href], [contenteditable='true']";
 
 function viewSlug() {
   return STATE.channelSlugs?.[0] || null;

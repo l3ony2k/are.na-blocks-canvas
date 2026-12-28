@@ -39,7 +39,7 @@ const CONFIG = {
   // An embed fetches only the newest blocks: one page fills a canvas, and
   // flow draws after the first of its pages.
   embedMaxBlocks: { canvas: 100, flow: 300 },
-  version: '5.0.0' // Canvas mode, tiling File manager, editing and undo history
+  version: '5.1.0' // Theme menu with color sets, the lok look
 };
 
 // An embed (#slug?…&embed) is read only, and stays one for the page's life.

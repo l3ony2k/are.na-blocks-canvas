@@ -52,7 +52,7 @@
 
 .pane-divider:hover::after,
 body.pane-resizing .pane-divider:active::after {
-  background: var(--block-border);
+  background: var(--lok-line-outer);
 }
 
 body.pane-resizing-row,
@@ -69,19 +69,19 @@ body.pane-resizing .pane-body { pointer-events: none; }
   min-height: 0;
   overflow: hidden;
   background: transparent;
-  border: 2px solid var(--internal-border);
-  box-shadow: var(--shadow-strong);
+  border: 2px solid var(--lok-line-inner);
+  box-shadow: var(--lok-shadow-card);
   transition: border-color 120ms ease, opacity 120ms ease;
 }
 
 /* The focused pane (where the address bar, keys and paste go) gets the
    theme's pure black/white, like a selected card. */
 .pane.focused {
-  border-color: var(--focus-color);
+  border-color: var(--lok-focus);
 }
 
 .pane.drop-target {
-  border-color: var(--focus-color);
+  border-color: var(--lok-focus);
 }
 
 .pane.is-moving {
@@ -91,16 +91,17 @@ body.pane-resizing .pane-body { pointer-events: none; }
 /* Header: mirrors the top bar (bordered 24px buttons, title box) ----------- */
 
 .pane-header {
-  height: 35px;
-  min-height: 35px;
+  height: var(--header-height);
+  min-height: var(--header-height);
   display: flex;
   align-items: center;
   gap: 6px;
   padding: 0 6px;
-  background: var(--header-bg);
-  border-bottom: 1px solid var(--internal-border);
+  background: var(--lok-bar);
+  border-bottom: 1px solid var(--lok-line-inner);
   font-size: 14px;
   cursor: move;
+  line-height: 1.2;
 }
 
 /* The title bar moves the pane, so it shows the move cursor; with one pane
@@ -123,33 +124,37 @@ body.pane-moving * {
 .pane-header button,
 .pane-body button,
 .pane-picker-form button {
-  height: 24px;
+  height: var(--lok-ctl);
   padding: 0 5px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: var(--text-color);
-  background: var(--button-bg);
-  border: 1px solid var(--control-border);
+  color: var(--lok-text);
+  background: var(--lok-control);
+  border: 1px solid var(--lok-line-inner);
   border-radius: 0;
   font: inherit;
   font-size: 14px;
   white-space: nowrap;
-  cursor: pointer;
+  transition: background-color var(--lok-fast);
 }
 
 .pane-header button:hover:not(:disabled),
 .pane-body button:hover:not(:disabled) {
-  background: var(--button-hover);
+  background: var(--lok-control-hover);
+}
+
+.pane-body .pane-picker-row:hover,
+.pane-body .pane-picker-more:hover:not(:disabled) {
+  background: var(--lok-row-hover);
 }
 
 .pane-header button:disabled {
   opacity: 0.38;
-  cursor: default;
 }
 
 .pane-header .pane-icon-button {
-  width: 28px;
+  width: max(28px, var(--lok-ctl));
   padding: 0;
 }
 
@@ -194,20 +199,24 @@ body.pane-moving * {
 }
 
 .pane-header .pane-title:hover:not(:disabled) {
-  background: var(--button-hover);
+  background: var(--lok-control-hover);
 }
 
-.pane:not(.focused) .pane-header .pane-title {
-  opacity: 0.55;
+.pane:not(.focused) .pane-title-name {
+  font-weight: 400;
+}
+
+.pane:not(.focused) .pane-header .pane-title:not(.pane-title-public, .pane-title-private) {
+  color: var(--lok-muted);
 }
 
 /* .pane-title-name / -meta share #channel-title-*'s rules (components.css). */
 .pane-header .pane-title-public {
-  color: color-mix(in srgb, var(--vis-public-color) 70%, var(--text-color));
+  color: var(--lok-ok);
 }
 
 .pane-header .pane-title-private {
-  color: color-mix(in srgb, var(--vis-private-color) 70%, var(--text-color));
+  color: var(--lok-danger);
 }
 
 /* Toolbar: .file-toolbar, tightened for narrower panes. */
@@ -222,7 +231,7 @@ body.pane-moving * {
 
 /* One pane: back/forward, split and the pane menu sit in the toolbar. */
 .pane-toolbar .pane-icon-button {
-  width: 28px;
+  width: max(28px, var(--lok-ctl));
   padding: 0;
   display: inline-flex;
   align-items: center;
@@ -252,7 +261,7 @@ body.pane-moving * {
 }
 
 .pane .file-card.drop-into {
-  outline: 2px solid var(--focus-color);
+  outline: 2px solid var(--lok-focus);
   outline-offset: -2px;
 }
 
@@ -285,7 +294,7 @@ body.pane-dragging * {
 }
 
 .pane .file-row.drop-into td {
-  background: color-mix(in srgb, var(--focus-color) 16%, var(--block-bg));
+  background: color-mix(in srgb, var(--lok-focus) 16%, var(--lok-surface));
 }
 
 /* Pending uploads */
@@ -302,9 +311,9 @@ body.pane-dragging * {
 
 .pane-pending-label {
   font-size: 11px;
-  opacity: 0.7;
   text-align: center;
   overflow-wrap: anywhere;
+  color: var(--lok-muted);
 }
 
 .pane-pending-title .pane-pending-label {
@@ -312,19 +321,18 @@ body.pane-dragging * {
 }
 
 .is-failed .pane-pending-label {
-  color: var(--vis-private-color);
-  opacity: 1;
+  color: var(--lok-danger);
 }
 
 .pane-progress {
   width: 70%;
   height: 3px;
-  background: var(--internal-border);
+  background: var(--lok-line-inner);
 }
 
 .pane-progress-fill {
   height: 100%;
-  background: var(--text-color);
+  background: var(--lok-text);
   transition: width 160ms ease;
 }
 
@@ -370,8 +378,8 @@ body.pane-dragging * {
 .pane-state-hint {
   font-size: 12px;
   line-height: 1.5;
-  opacity: 0.65;
   overflow-wrap: anywhere;
+  color: var(--lok-muted);
 }
 
 .pane-state-actions {
@@ -384,7 +392,7 @@ body.pane-dragging * {
 
 .pane-empty-hint {
   font-size: 11px;
-  opacity: 0.7;
+  color: var(--lok-muted);
 }
 
 /* Below the items: loading more, retry, load more, or the end count. */
@@ -396,15 +404,11 @@ body.pane-dragging * {
   min-height: 48px;
   padding: 0 12px 16px;
   font-size: 12px;
-  opacity: 0.7;
-}
-
-.pane-status.is-end {
-  opacity: 0.4;
+  color: var(--lok-muted);
 }
 
 .pane-status.is-error {
-  opacity: 1;
+  color: var(--lok-text);
 }
 
 .pane-status.is-loading::after,
@@ -430,7 +434,7 @@ body.pane-dragging * {
 }
 
 .pane-skel {
-  background: var(--internal-border);
+  background: var(--lok-line-inner);
   animation: pane-breathe 1.6s ease-in-out infinite;
 }
 
@@ -453,11 +457,6 @@ body.pane-dragging * {
   margin: 0;
 }
 
-.pane-skeleton .file-card,
-.pane-skeleton .file-row {
-  cursor: default;
-}
-
 @keyframes pane-breathe {
   0%, 100% { opacity: 0.35; }
   50% { opacity: 0.8; }
@@ -469,16 +468,17 @@ body.pane-dragging * {
   text-align: center;
   opacity: 0;
   animation: pane-late 0.3s ease 5s forwards;
+  color: var(--lok-muted);
 }
 
 @keyframes pane-late {
-  to { opacity: 0.6; }
+  to { opacity: 1; }
 }
 
 .pane-toolbar-note {
   font-size: 12px;
-  opacity: 0.55;
   white-space: nowrap;
+  color: var(--lok-muted);
 }
 
 /* One pane open: it fills the view like a plain file browser, with no
@@ -524,11 +524,11 @@ body.pane-dragging * {
 .pane-picker-input {
   flex: 1;
   min-width: 0;
-  height: 24px;
+  height: var(--lok-ctl);
   padding: 0 5px;
-  color: var(--text-color);
-  background: var(--block-bg);
-  border: 1px solid var(--control-border);
+  color: var(--lok-text);
+  background: var(--lok-surface);
+  border: 1px solid var(--lok-line-inner);
   border-right: none;
   border-radius: 0;
   font: inherit;
@@ -557,8 +557,8 @@ body.pane-dragging * {
   max-height: min(420px, 55vh);
   overflow-y: auto;
   overscroll-behavior: contain;
-  background: var(--detail-bg);
-  border: 1px solid var(--control-border);
+  background: var(--lok-surface);
+  border: 1px solid var(--lok-line-inner);
 }
 
 /* Same as the top bar's channel dropdown rows. */
@@ -569,11 +569,12 @@ body.pane-dragging * {
   align-items: baseline;
   justify-content: space-between;
   gap: 10px;
-  padding: 6px 8px;
+  padding: 6px 10px;
   background: none;
   border: 0;
   font-size: 13px;
   text-align: left;
+  line-height: 1.3;
 }
 
 .pane-picker-name {
@@ -586,29 +587,30 @@ body.pane-dragging * {
 /* Base look shared with .channel-dropdown-header (components.css). */
 .pane-picker-heading {
   z-index: 1;
+  background-color: var(--lok-surface);
   display: flex;
   justify-content: space-between;
   gap: 10px;
 }
 
 .pane-picker-heading-note {
-  opacity: 0.5;
+  color: var(--lok-muted);
 }
 
 /* Same as the channel dropdown's "load more" row, in monochrome. */
 .pane-body .pane-picker-more {
   width: 100%;
   height: auto;
-  padding: 6px 8px;
+  padding: 6px 10px;
   background: none;
   border: 0;
-  border-top: 1px solid var(--internal-border);
+  border-top: 1px solid var(--lok-line-inner);
   font-size: 12px;
 }
 
 .pane-picker-section .channel-dropdown-hint {
   margin: 0;
-  padding: 6px 8px;
+  padding: 6px 10px;
 }
 
 /* Drag visuals ------------------------------------------------------------ */
@@ -639,10 +641,10 @@ body.pane-dragging * {
   justify-content: center;
   overflow: hidden;
   padding: 3px;
-  background: var(--block-bg);
-  border: 1px solid var(--block-border);
-  box-shadow: 2px 2px 6px rgba(0, 0, 0, 0.25);
-  font-size: 9px;
+  background: var(--lok-surface);
+  border: 1px solid var(--lok-line-outer);
+  box-shadow: var(--lok-shadow-card);
+  font-size: 11px;
   line-height: 1.2;
   word-break: break-word;
   transform: translate(calc(var(--i) * 4px), calc(var(--i) * 4px)) rotate(calc(var(--i) * 3deg));
@@ -660,8 +662,8 @@ body.pane-dragging * {
   max-width: 280px;
   padding: 3px 7px;
   overflow: hidden;
-  color: var(--focus-ink);
-  background: var(--focus-color);
+  color: var(--lok-surface);
+  background: var(--lok-focus);
   font-size: 11px;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -672,7 +674,7 @@ body.pane-dragging * {
 .pane-insert-indicator {
   position: absolute;
   width: 3px;
-  background: var(--focus-color);
+  background: var(--lok-focus);
   pointer-events: none;
   z-index: 3;
   transition: left 80ms ease, top 80ms ease;
@@ -686,8 +688,8 @@ body.pane-dragging * {
   position: absolute;
   z-index: 4;
   pointer-events: none;
-  background: color-mix(in srgb, var(--focus-color) 10%, transparent);
-  border: 1px solid var(--focus-color);
+  background: color-mix(in srgb, var(--lok-focus) 10%, transparent);
+  border: 1px solid var(--lok-focus);
 }
 
 .pane-drop-zone {
@@ -697,9 +699,9 @@ body.pane-dragging * {
   align-items: center;
   justify-content: center;
   pointer-events: none;
-  color: var(--focus-color);
-  background: color-mix(in srgb, var(--focus-color) 12%, transparent);
-  border: 2px solid var(--focus-color);
+  color: var(--lok-focus);
+  background: color-mix(in srgb, var(--lok-focus) 12%, transparent);
+  border: 2px solid var(--lok-focus);
   font-size: 13px;
   transition: left 90ms ease, top 90ms ease, width 90ms ease, height 90ms ease;
 }
@@ -717,65 +719,63 @@ body.pane-dragging * {
 .pane-menu {
   position: fixed;
   z-index: 10007;
-  min-width: 190px;
+  min-width: 180px;
   display: flex;
   flex-direction: column;
-  background: var(--header-bg);
-  border: 1px solid var(--header-border);
-  box-shadow: var(--shadow);
+  background: var(--lok-raised);
+  border: 1px solid var(--lok-line-outer);
+  box-shadow: var(--lok-shadow-menu);
   font-size: 14px;
 }
 
 .pane-menu button {
   width: 100%;
-  padding: 6px 8px;
-  color: var(--text-color);
+  padding: 0 10px;
+  color: var(--lok-text);
   background: none;
   border: 0;
   font: inherit;
   font-size: 14px;
   text-align: left;
-  cursor: pointer;
+  min-height: var(--lok-row-h);
+  line-height: 1.3;
 }
 
 .pane-menu button:hover:not(:disabled),
 .pane-menu button:focus-visible {
-  background: var(--button-hover);
+  background: var(--lok-row-hover);
   outline: none;
 }
 
 .pane-menu button:disabled {
   opacity: 0.38;
-  cursor: default;
 }
 
 .pane-menu .pane-danger:not(:disabled) {
-  color: var(--vis-private-color);
+  color: var(--lok-danger);
 }
 
 .pane-menu-separator {
   height: 1px;
-  background: var(--internal-border);
+  background: var(--lok-line-inner);
 }
 
 .pane-dialog .pane-dialog-content {
-  max-width: 460px;
   display: flex;
   flex-direction: column;
   gap: 10px;
-  text-align: left;
 }
 
+/* The column gap already adds 10px under the title bar. */
 .pane-dialog h3 {
-  margin: 0 0 4px;
-  font-size: 16px;
+  margin-bottom: 6px;
 }
 
 .pane-dialog-note {
   margin: 0;
   font-size: 12px;
   line-height: 1.5;
-  opacity: 0.75;
+  color: var(--lok-text-2);
 }
 
 .pane-dialog-field {
@@ -786,7 +786,7 @@ body.pane-dragging * {
 
 .pane-dialog-label {
   font-size: 11px;
-  opacity: 0.65;
+  color: var(--lok-muted);
 }
 
 .pane-dialog-field input,
@@ -797,20 +797,20 @@ body.pane-dragging * {
   width: 100%;
   margin: 0;
   padding: 6px 8px;
-  color: var(--text-color);
-  background: var(--block-bg);
-  border: 1px solid var(--block-border);
+  color: var(--lok-text);
+  background: var(--lok-surface);
+  border: 1px solid var(--lok-line-inner);
   border-radius: 0;
   font: inherit;
-  font-size: 13px;
-  line-height: 17px;
+  font-size: 14px;
+  line-height: 1.4;
   resize: vertical;
 }
 
-/* Single-line fields share one height (6 + 17 + 6 + 2 borders). */
+/* Single-line fields share one height (--lok-ctl-form). */
 .pane-dialog-field input,
 .pane-dialog-field .pane-dialog-dropdown {
-  height: 31px;
+  height: var(--lok-ctl-form);
 }
 
 /* The drawn dropdown: value on the left, chevron padded in from the right
@@ -821,12 +821,11 @@ body.pane-dragging * {
   justify-content: space-between;
   gap: 12px;
   text-align: left;
-  cursor: pointer;
 }
 
 .pane-dialog-field .pane-dialog-dropdown:hover,
 .pane-dialog-field .pane-dialog-dropdown.open {
-  background: var(--button-hover);
+  background: var(--lok-control-hover);
 }
 
 .pane-dialog-field .pane-dialog-dropdown .file-dropdown-label {
@@ -834,19 +833,14 @@ body.pane-dragging * {
   white-space: nowrap;
 }
 
-.pane-dialog .button-group {
-  justify-content: flex-end;
-}
-
-.pane-dialog .pane-danger:not(:disabled) {
-  color: #fff;
-  background: var(--vis-private-color);
-  border-color: var(--filled-control-border, var(--vis-private-color));
+.pane-dialog .button-group .pane-danger:not(:disabled) {
+  color: light-dark(#fff, #111);
+  background: var(--lok-danger);
+  border-color: var(--lok-danger);
 }
 
 .pane-dialog button:disabled {
   opacity: 0.4;
-  cursor: default;
 }
 
 .pane-sync {
@@ -855,8 +849,8 @@ body.pane-dragging * {
   bottom: 14px;
   z-index: 30;
   padding: 4px 9px;
-  color: var(--bg-color);
-  background: var(--text-color);
+  color: var(--lok-bg);
+  background: var(--lok-text);
   font-size: 11px;
   opacity: 0;
   transform: translateY(6px);
@@ -865,7 +859,7 @@ body.pane-dragging * {
 }
 
 .pane-sync.show {
-  opacity: 0.9;
+  opacity: 1;
   transform: none;
 }
 
@@ -906,19 +900,19 @@ body.pane-dragging * {
     flex: 0 0 auto;
     padding: 5px;
     overflow-x: auto;
-    background: var(--header-bg);
-    border-bottom: 1px solid var(--internal-border);
+    background: var(--lok-bar);
+    border-bottom: 1px solid var(--lok-line-inner);
   }
 
   .pane-tab {
     flex: 0 0 auto;
     max-width: 40vw;
-    height: 32px;
+    height: var(--lok-ctl);
     padding: 0 8px;
     overflow: hidden;
-    color: var(--text-color);
-    background: var(--button-bg);
-    border: 1px solid var(--control-border);
+    color: var(--lok-text);
+    background: var(--lok-control);
+    border: 1px solid var(--lok-line-inner);
     border-radius: 0;
     font: inherit;
     font-size: 14px;
@@ -931,7 +925,7 @@ body.pane-dragging * {
   }
 
   .pane-tab.active {
-    background: var(--button-hover);
+    background: var(--lok-control-on);
   }
 
   /* A tab row for one pane is just noise. */
@@ -941,21 +935,9 @@ body.pane-dragging * {
 
   .pane-header,
   .pane-toolbar {
-    height: 43px;
-    min-height: 43px;
     padding: 0 5px;
     gap: 5px;
     cursor: default;
-  }
-
-  .pane-header button,
-  .pane-body button,
-  .pane-picker-input {
-    height: 32px;
-  }
-
-  .pane-header .pane-icon-button {
-    width: 32px;
   }
 
   .pane-title-meta,
@@ -978,10 +960,10 @@ body.pane-dragging * {
 
 @keyframes pane-flash {
   0%, 40% {
-    box-shadow: inset 0 0 0 3px var(--focus-color);
+    box-shadow: inset 0 0 0 3px var(--lok-focus);
   }
   100% {
-    box-shadow: inset 0 0 0 0 var(--focus-color);
+    box-shadow: inset 0 0 0 0 var(--lok-focus);
   }
 }
 
@@ -1018,7 +1000,7 @@ body.pane-dragging * {
   }
 
   .pane-menu button {
-    padding: 11px 14px;
-    font-size: 15px;
+    min-height: 44px;
+    padding: 0 14px;
   }
 }

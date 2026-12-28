@@ -41,6 +41,8 @@
   <meta name="twitter:description" content="a visual tool for exploring are.na blocks in a canvas interface. allows you to interact with are.na blocks in a more spatial and intuitive way.">
   <meta name="twitter:image" content="https://abc.lok.computer/images/og-image.png">
   
+  <link rel="preload" href="fonts/mono-regular.10b6af0c.woff2" as="font" type="font/woff2" crossorigin>
+  <script src="js/head.js"></script>
   <link rel="stylesheet" href="css/theme.css">
   <link rel="stylesheet" href="css/components.css">
   <link rel="stylesheet" href="css/main.css">
@@ -75,16 +77,17 @@
       <div id="channel-dropdown"></div>
     </div>
     <button id="tile-button" type="button" aria-haspopup="true" aria-expanded="false">canvas</button>
-    <button id="theme-toggle">theme</button>
+    <button id="theme-toggle" type="button" aria-haspopup="true" aria-expanded="false" title="Theme">theme</button>
     <button id="more-button">··</button>
     <div id="more-menu">
       <button id="more-tile-button" type="button" aria-haspopup="true" aria-expanded="false">canvas</button>
-      <button id="more-theme-button">theme</button>
+      <button id="more-theme-button" type="button" aria-haspopup="true" aria-expanded="false">theme</button>
       <button id="more-actions-button" type="button">actions</button>
     </div>
   </div>
 
-  <div id="layout-mode-menu" role="menu" aria-label="Layout mode"></div>
+  <div id="layout-mode-menu" class="pick-menu" role="menu" aria-label="Layout mode"></div>
+  <div id="theme-menu" class="pick-menu" role="menu" aria-label="Theme"></div>
 
   <div id="loading-container">
     <div id="loading-bar"></div>
@@ -97,9 +100,9 @@
     <h3>Block Limit Reached</h3>
     <p>This channel has more than <span id="block-limit-count"></span> blocks. Loading more may affect performance on your device. Flow mode can browse the whole channel smoothly.</p>
     <div class="button-group">
-      <button id="load-more-blocks-btn">Load More</button>
-      <button id="use-flow-mode-btn">Use Flow</button>
       <button id="cancel-load-more-btn">Cancel</button>
+      <button id="use-flow-mode-btn">Use Flow</button>
+      <button id="load-more-blocks-btn">Load More</button>
     </div>
   </div>
 </div>

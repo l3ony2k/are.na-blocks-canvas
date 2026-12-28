@@ -26,16 +26,17 @@ test('NAV-6: toggling the theme in flow mode while the channel still loads does 
   await page.waitForFunction(() => typeof STATE === 'object' && STATE.flow == null);
   // Flow picked mid-load: the mode is flow, its state doesn't exist yet.
   await page.evaluate(() => { STATE.layoutMode = 'flow'; });
-  for (let i = 0; i < 4; i += 1) {
-    await page.evaluate(() => document.getElementById('theme-toggle').click());
+  for (const theme of ['light', 'dark', 'system']) {
+    await page.evaluate((t) => document.querySelector(`#theme-menu [data-set-theme="${t}"]`).click(), theme);
   }
+  await page.evaluate(() => document.querySelector('#theme-menu [data-set-color="warm"]').click());
   // The system theme changing does the same through its listener.
   await page.emulateMedia({ colorScheme: 'dark' });
   await page.emulateMedia({ colorScheme: 'light' });
   release();
   await expect(page.locator('body')).toHaveClass(/flow-mode/);
-  // And once flow exists, a toggle still works.
-  await page.evaluate(() => document.getElementById('theme-toggle').click());
+  // And once flow exists, a change still works.
+  await page.evaluate(() => document.querySelector('#theme-menu [data-set-theme="dark"]').click());
   // The fixture fails the test on any uncaught page error.
 });
 
@@ -149,7 +150,7 @@ test('SEC-4: with the CSP from _headers served, the app runs in canvas, flow and
     await page.reload();
     await page.waitForTimeout(400);
   }
-  await page.evaluate(() => document.getElementById('theme-toggle').click());
+  await page.evaluate(() => document.querySelector('#theme-menu [data-set-theme="dark"]').click());
   expect(await page.evaluate(() => window.__violations)).toEqual([]);
   // Control: the policy really is in force, an injected handler is blocked.
   await page.evaluate(() => { document.body.insertAdjacentHTML('beforeend', '<img src="x" onerror="window.__pwned=1">'); });

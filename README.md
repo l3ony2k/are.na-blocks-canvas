@@ -21,6 +21,7 @@ The app uses public browser-side requests against the Are.na API v3 by default. 
 - File mode: a file manager for Are.na that tiles like a window manager. Each pane is a channel, user or your feed in grid or list view, loaded as you scroll, in channel order or by date added. Split, resize, dock and swap panes; ⌘/Ctrl-click or middle-click any channel link to open it in a new pane, which fills an empty pane or splits along the longer side; drag blocks between panes to connect (⌥ to move), drag within a pane to reorder, drop or paste local files, links and text to upload, edit blocks, and create, edit or delete channels. Writes are optimistic and run through a rate-limit-aware queue (write-scope token required)
 - Canvas mode: drag, stack and rotate blocks; tidy them into a grid or shuffle them from the right-click or mode menu, and each channel remembers its layout
 - Right-click menus in every mode (press and hold on touch screens): open, edit, connect or move to another channel, remove, add or upload. The same block actions appear as buttons in a block's details
+- Light, dark or system theme, each in four color sets (default, soft, cold, warm)
 - Recently surfed history in the app menu (top-left logo)
 - Responsive design for different screen sizes
 
@@ -61,15 +62,18 @@ npx serve
 are.na-blocks-canvas/
 ├── css/
 │   ├── main.css        # Main styles
-│   ├── theme.css       # Theme variables
+│   ├── theme.css       # Fonts, colors and sizes, from lok-design-system
 │   ├── components.css  # Component-specific styles
 │   ├── file.css        # File mode cards, list table, toolbar and menus
 │   └── panes.css       # File mode panes, drag and drop, load states
+├── fonts/              # Ioskeley Mono, split so most pages load two small files
 ├── images/             # Favicon and app icons
 │   ├── favicon.svg
 │   ├── favicon.ico
 │   └── ...
 ├── js/
+│   ├── head.js         # Sets the saved theme before the first paint
+│   ├── scroll.js       # Drawn scrollbars, only where classic ones take up room
 │   ├── main.js         # Application entry point
 │   ├── blocks.js       # Block management
 │   ├── account.js      # Login, app menu, my-channels dropdown

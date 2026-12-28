@@ -3035,7 +3035,7 @@ function paneDialog({ title, note, fields = [], submitLabel = "save", danger = f
     submit.type = "submit";
     const cancel = paneEl("button", "", "cancel");
     cancel.type = "button";
-    buttons.append(submit, cancel);
+    buttons.append(cancel, submit);
     content.appendChild(buttons);
     overlay.appendChild(content);
     document.body.appendChild(overlay);

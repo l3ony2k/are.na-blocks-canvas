@@ -538,7 +538,7 @@ const BLOCK_RENDERERS = {
   text: renderTextBlock,
   link: (element, block) => {
     const label = renderPreviewOrLabel(element, { block, text: block.title || block.source?.title || 'Link' });
-    if (label) label.style.color = 'var(--link-color)';
+    if (label) label.style.color = 'var(--lok-link)';
   },
   attachment: (element, block) => renderPreviewOrLabel(element, { block, text: block.title || block.attachment?.filename || 'Attachment' }),
   embed: (element, block) => renderPreviewOrLabel(element, { block, text: block.title || block.embed?.title || 'Embed' }),

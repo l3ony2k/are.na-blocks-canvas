@@ -7,76 +7,71 @@
 }
 
 :where(button, a, input, textarea, select, [tabindex]):focus-visible {
-    outline: 2px solid var(--focus-color);
+    outline: 2px solid var(--lok-focus);
     outline-offset: -2px;
 }
 
-/* Custom thin scrollbars matching current theme */
-* {
-    scrollbar-width: thin;
-    scrollbar-color: var(--block-border) transparent;
-}
-
-*::-webkit-scrollbar {
-    width: 6px;
-    height: 6px;
-}
-
-*::-webkit-scrollbar-track {
-    background: transparent;
-}
-
-*::-webkit-scrollbar-thumb {
-    background-color: var(--block-border);
-    border-radius: 3px;
-    border: none;
-}
-
-*::-webkit-scrollbar-thumb:hover {
-    background-color: var(--text-color);
-}
-
-*::-webkit-scrollbar-corner {
-    background: transparent;
-}
-
 body {
-    font-family: var(--font-mono);
-    background-color: var(--bg-color);
-    color: var(--text-color);
+    /* Everything in it is fixed or absolute; js/scroll.js clips its bars to it. */
+    min-height: 100dvh;
+    font-family: var(--lok-mono);
+    background-color: var(--lok-bg);
+    color: var(--lok-text);
     overflow: hidden;
     background-image: radial-gradient(
         circle,
-        var(--block-border) 1px,
+        var(--lok-dot-soft) 1px,
         transparent 1px
     );
     background-size: 20px 20px;
     user-select: none;
     margin: 0;
+    font-size: 16px;
+    line-height: 1.4;
+}
+
+/* The arrow stays an arrow: each control shows its own hover. Only links
+   inside text get the hand. */
+:where(a, button) {
+    cursor: default;
 }
 
 a {
-    color: var(--link-color);
+    color: var(--lok-link);
     text-decoration: none;
 }
 
-a:hover {
-    text-decoration: underline;
+/* Links in running text are grey with a blue °, and blue under the pointer */
+:is(.block, .detail-view, .modal-content) :is(p, li, blockquote) a:not([class]) {
+    color: inherit;
+    cursor: pointer;
+    transition: color var(--lok-fast);
+}
+
+:is(.block, .detail-view, .modal-content) :is(p, li, blockquote) a:not([class], :has(img))::after {
+    content: "°";
+    color: var(--lok-link);
+}
+
+@media (hover: hover) {
+    :is(.block, .detail-view, .modal-content) :is(p, li, blockquote) a:not([class]):hover {
+        color: var(--lok-link);
+    }
 }
 
 blockquote {
-    border-left: 2px solid var(--quote-border);
+    border-left: 2px solid var(--lok-line-hover);
     padding-left: 0.5em;
     margin-left: 0.5em;
 }
 
 .block {
     position: absolute;
-    border: 2px solid var(--block-border);
+    border: 2px solid var(--lok-line-outer);
     padding: 5px;
-    background-color: var(--block-bg);
-    color: var(--text-color);
-    box-shadow: var(--shadow-strong);
+    background-color: var(--lok-surface);
+    color: var(--lok-text);
+    box-shadow: var(--lok-shadow-card);
     cursor: move;
     max-width: 200px;
     word-wrap: break-word;
@@ -88,6 +83,8 @@ blockquote {
     contain: layout paint style;
     z-index: 1;
     top: 30px;
+    font-size: 16px;
+    line-height: 1.25;
 }
 
 /* Flow mode draws blocks on a canvas; GIFs play in a layer of <img>s on top. */
@@ -142,8 +139,8 @@ body.flow-dragging #flow-gif-layer {
 
 /* Channel blocks: --channel-border / --channel-ink are set per variant below. */
 .block.channel-block {
-    --channel-border: var(--channel-block-border);
-    --channel-ink: var(--channel-block-text);
+    --channel-border: var(--lok-link);
+    --channel-ink: var(--lok-link);
     border-color: var(--channel-border);
     display: flex;
     flex-direction: column;
@@ -159,7 +156,7 @@ body.flow-dragging #flow-gif-layer {
     align-items: center;
     gap: 5px;
     color: var(--channel-ink);
-    font-size: 0.9em;
+    font-size: max(11px, 0.875em);
 }
 
 .block.channel-block .channel-header svg {
@@ -182,18 +179,18 @@ body.flow-dragging #flow-gif-layer {
 /* User-view channel blocks: colored by visibility instead of the generic
    connected-channel blue. Closed channels use the plain text color. */
 .block.channel-block.channel-vis-public {
-    --channel-border: var(--vis-public-color);
-    --channel-ink: var(--vis-public-color);
+    --channel-border: var(--lok-ok-mark);
+    --channel-ink: var(--lok-ok);
 }
 
 .block.channel-block.channel-vis-private {
-    --channel-border: var(--vis-private-color);
-    --channel-ink: var(--vis-private-color);
+    --channel-border: var(--lok-danger);
+    --channel-ink: var(--lok-danger);
 }
 
 .block.channel-block.channel-vis-closed {
-    --channel-border: var(--block-border);
-    --channel-ink: var(--text-color);
+    --channel-border: var(--lok-line-outer);
+    --channel-ink: var(--lok-text);
 }
 
 /* Image placeholder styling */
@@ -205,13 +202,12 @@ body.flow-dragging #flow-gif-layer {
 .block .image-placeholder {
     width: 200px;
     height: 200px;
-    background-color: var(--block-bg);
+    background-color: var(--lok-surface);
     display: flex;
     justify-content: center;
     align-items: center;
-    color: var(--text-color);
-    opacity: 0.7;
-    font-size: 0.9em;
+    color: var(--lok-muted);
+    font-size: max(11px, 0.875em);
     text-align: center;
     padding: 10px;
 }
@@ -224,7 +220,7 @@ body.flow-dragging #flow-gif-layer {
     max-width: 100%;
     height: auto;
     display: block;
-    background-color: var(--image-bg);
+    background-color: var(--lok-placeholder);
     user-select: none;
 }
 
@@ -272,14 +268,14 @@ body.flow-dragging #flow-gif-layer {
     width: 100%;
     height: auto;
     object-fit: cover;
-    border: 1px solid var(--control-border);
-    background-color: var(--block-bg);
+    border: 1px solid var(--lok-line-inner);
+    background-color: var(--lok-surface);
 }
 
 #channel-description {
     margin-bottom: 15px;
     line-height: 1.4;
-    color: var(--text-color);
+    color: var(--lok-text);
 }
 
 #channel-description p {

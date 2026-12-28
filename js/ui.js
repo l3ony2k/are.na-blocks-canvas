@@ -1710,25 +1710,10 @@ function initHeaderBar() {
   initLayoutModeMenu();
 
   const themeToggle = document.getElementById("theme-toggle");
-  const root = document.documentElement;
-
-  const savedTheme = localStorage.getItem("theme") || "system";
-  root.setAttribute("data-theme", savedTheme);
-  updateThemeToggleText(savedTheme);
-
-  themeToggle.addEventListener("click", () => {
-    // system → light → dark → system
-    const newTheme = { system: "light", light: "dark" }[root.getAttribute("data-theme")] || "system";
-    root.setAttribute("data-theme", newTheme);
-    localStorage.setItem("theme", newTheme);
-    updateThemeToggleText(newTheme);
-    updatePWAThemeColors(newTheme);
-
-    if (STATE.layoutMode === "flow" && STATE.flow) {
-      STATE.flow.theme = null;
-      requestFlowRender();
-    }
-  });
+  // js/head.js has already set the saved theme and colours on <html>.
+  updateThemeToggleText(document.documentElement.dataset.theme);
+  initThemeMenu();
+  themeToggle.addEventListener("click", () => togglePickMenu("theme-menu", themeToggle));
 }
 
 function handleGoButtonClick(event = null) {
@@ -1815,6 +1800,71 @@ function releaseCanvasTidy() {
   if (STATE.layoutMode === "canvas" && isCanvasTidy()) setCanvasArrangement("free");
 }
 
+// --- Bar menus: the layout mode and the theme (.pick-menu) ---------------------
+
+// Which buttons open each menu: the top bar's, or on phones a ·· menu row, and
+// then it hangs from the ·· button.
+const PICK_MENUS = {
+  "layout-mode-menu": ["tile-button", "more-tile-button", "more-button"],
+  "theme-menu": ["theme-toggle", "more-theme-button", "more-button"],
+};
+
+function addPickMenuItem(menu, label, data, action) {
+  const button = document.createElement("button");
+  button.type = "button";
+  Object.assign(button.dataset, data);
+  button.setAttribute("role", "menuitem");
+  button.textContent = label;
+  button.addEventListener("click", action);
+  menu.appendChild(button);
+  return button;
+}
+
+function addPickMenuDiv(menu, className, text = "") {
+  const element = document.createElement("div");
+  element.className = className;
+  element.textContent = text;
+  menu.appendChild(element);
+  return element;
+}
+
+// Ticks the item whose data-<key> is the value, among those that have the key.
+function checkPickMenuItem(menuId, key, value) {
+  document.querySelectorAll(`#${menuId} [data-${key}]`).forEach((button) => {
+    button.setAttribute("role", "menuitemradio");
+    button.setAttribute("aria-checked", String(button.getAttribute(`data-${key}`) === value));
+  });
+}
+
+function togglePickMenu(menuId, anchor) {
+  const menu = document.getElementById(menuId);
+  if (!menu) return;
+  const willOpen = !menu.classList.contains("show");
+  closePickMenus();
+  if (!willOpen) return;
+
+  const rect = anchor.getBoundingClientRect();
+  menu.style.top = `${rect.bottom + 5}px`;
+  menu.style.right = `${Math.max(5, window.innerWidth - rect.right)}px`;
+  menu.classList.add("show");
+  anchor.setAttribute("aria-expanded", "true");
+}
+
+function closePickMenus() {
+  Object.entries(PICK_MENUS).forEach(([menuId, buttonIds]) => {
+    document.getElementById(menuId)?.classList.remove("show");
+    buttonIds.forEach((id) => document.getElementById(id)?.setAttribute("aria-expanded", "false"));
+  });
+}
+
+document.addEventListener("click", (event) => {
+  const own = Object.values(PICK_MENUS).flat().map((id) => `#${id}`);
+  if (!event.target.closest?.([".pick-menu", ...own].join(", "))) closePickMenus();
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") closePickMenus();
+});
+
 function initLayoutModeMenu() {
   const menu = document.getElementById("layout-mode-menu");
   if (!menu || menu.dataset.initialized) {
@@ -1822,79 +1872,87 @@ function initLayoutModeMenu() {
   }
 
   menu.dataset.initialized = "true";
-  const addItem = (label, data, action) => {
-    const button = document.createElement("button");
-    button.type = "button";
-    Object.assign(button.dataset, data);
-    button.setAttribute("role", "menuitem");
-    const text = document.createElement("span");
-    text.className = "layout-mode-label";
-    text.textContent = label;
-    button.appendChild(text);
-    button.addEventListener("click", () => {
-      action();
-      closeLayoutModeMenu();
-    });
-    menu.appendChild(button);
+  const pick = (action) => () => {
+    action();
+    closePickMenus();
   };
   // setLayoutMode ignores the mode already active.
-  LAYOUT_MODES.forEach((mode) => addItem(mode, { mode }, () => setLayoutMode(mode)));
+  LAYOUT_MODES.forEach((mode) => addPickMenuItem(menu, mode, { mode }, pick(() => setLayoutMode(mode))));
 
   // Canvas actions, shown while the canvas is the mode (also on right-click).
-  const separator = document.createElement("div");
-  separator.className = "layout-mode-separator";
-  separator.dataset.canvasAction = "true";
-  menu.appendChild(separator);
-  addItem("tidy up", { canvasAction: "true" }, tidyUpCanvas);
-  addItem("shuffle", { canvasAction: "true" }, shuffleCanvas);
-
-  document.addEventListener("click", (event) => {
-    if (!event.target.closest("#layout-mode-menu, #tile-button, #more-tile-button")) {
-      closeLayoutModeMenu();
-    }
-  });
-  document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape") {
-      closeLayoutModeMenu();
-    }
-  });
+  addPickMenuDiv(menu, "pick-menu-separator").dataset.canvasAction = "true";
+  addPickMenuItem(menu, "tidy up", { canvasAction: "true" }, pick(tidyUpCanvas));
+  addPickMenuItem(menu, "shuffle", { canvasAction: "true" }, pick(shuffleCanvas));
   updateLayoutModeMenu(getSavedLayoutMode());
 }
 
 function toggleLayoutModeMenu(anchor) {
-  const menu = document.getElementById("layout-mode-menu");
-  if (!menu) {
-    return;
-  }
-  const willOpen = !menu.classList.contains("show");
-  closeLayoutModeMenu();
-  if (!willOpen) {
-    return;
-  }
-
-  const rect = anchor.getBoundingClientRect();
-  menu.style.top = `${rect.bottom + 5}px`;
-  menu.style.right = `${Math.max(5, window.innerWidth - rect.right)}px`;
-  menu.classList.add("show");
-  anchor.setAttribute("aria-expanded", "true");
   updateLayoutModeMenu(STATE.layoutMode);
-}
-
-function closeLayoutModeMenu() {
-  document.getElementById("layout-mode-menu")?.classList.remove("show");
-  document.getElementById("tile-button")?.setAttribute("aria-expanded", "false");
-  document.getElementById("more-tile-button")?.setAttribute("aria-expanded", "false");
+  togglePickMenu("layout-mode-menu", anchor);
 }
 
 function updateLayoutModeMenu(currentMode) {
-  document.querySelectorAll("#layout-mode-menu [data-mode]").forEach((button) => {
-    const isCurrent = button.dataset.mode === currentMode;
-    button.disabled = isCurrent;
-    button.setAttribute("aria-current", isCurrent ? "true" : "false");
-  });
+  checkPickMenuItem("layout-mode-menu", "mode", currentMode);
   document.querySelectorAll("#layout-mode-menu [data-canvas-action]").forEach((element) => {
     element.hidden = currentMode !== "canvas";
   });
+}
+
+// Light or dark, and the colour set. The menu stays open: one may want to
+// look at a few.
+function initThemeMenu() {
+  const menu = document.getElementById("theme-menu");
+  if (!menu || menu.dataset.initialized) return;
+  menu.dataset.initialized = "true";
+
+  ["system", "light", "dark"].forEach((theme) => addPickMenuItem(menu, theme, { setTheme: theme }, () => applyTheme(theme)));
+  addPickMenuDiv(menu, "pick-menu-separator");
+  addPickMenuDiv(menu, "pick-menu-head", "colors");
+  ["default", "soft", "cold", "warm"].forEach((color) => {
+    const swatch = document.createElement("i");
+    swatch.dataset.color = color;
+    addPickMenuItem(menu, color, { setColor: color }, () => applyColor(color)).appendChild(swatch);
+  });
+  updateThemeMenu();
+}
+
+function updateThemeMenu() {
+  const { theme, color } = document.documentElement.dataset;
+  checkPickMenuItem("theme-menu", "set-theme", theme || "system");
+  checkPickMenuItem("theme-menu", "set-color", color || "default");
+}
+
+function applyTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+  localStorage.setItem("theme", theme);
+  updateThemeToggleText(theme);
+  onThemeChanged();
+}
+
+// Only a choice other than the default is kept.
+function applyColor(color) {
+  if (color === "default") {
+    delete document.documentElement.dataset.color;
+    localStorage.removeItem("color");
+  } else {
+    document.documentElement.dataset.color = color;
+    localStorage.setItem("color", color);
+  }
+  onThemeChanged();
+}
+
+function onThemeChanged() {
+  updateThemeMenu();
+  updatePWAThemeColors(document.documentElement.dataset.theme);
+  redrawFlowTheme();
+}
+
+// Flow draws on a canvas, so it has to pick up new colours itself.
+function redrawFlowTheme() {
+  if (STATE.layoutMode === "flow" && STATE.flow) {
+    STATE.flow.theme = null;
+    requestFlowRender();
+  }
 }
 
 function setLayoutMode(mode) {
@@ -2293,7 +2351,7 @@ function refreshFlowPattern() {
   renderFlowViewport();
 }
 
-// The header bar's height (--header-height in theme.css, 35px when unset).
+// The header bar's height (--header-height in theme.css: 35px, 43px on touch).
 // Flow mode's canvas sits below it, so screen y and canvas y differ by it.
 let headerHeightPx = null;
 
@@ -2304,6 +2362,8 @@ function getHeaderHeight() {
   }
   return headerHeightPx;
 }
+
+window.addEventListener("resize", () => { headerHeightPx = null; });
 
 function getFlowViewportHeight() {
   return Math.max(1, window.innerHeight - getHeaderHeight());
@@ -2336,7 +2396,17 @@ function clearFlowGifInstances() {
 }
 
 
-const FLOW_FONT_STACK = 'ui-monospace, Menlo, Monaco, "Cascadia Mono", monospace';
+// Same order as --lok-mono in css/theme.css.
+const FLOW_FONT_STACK =
+  '"Ioskeley Mono", "IBM Plex Mono", ui-monospace, Menlo, Consolas, "IBM Plex Sans SC", "PingFang SC", "Microsoft YaHei", monospace';
+
+// A canvas doesn't redraw by itself once a web font arrives. Line breaks were
+// measured in the fallback font, so they go too.
+document.fonts?.addEventListener?.("loadingdone", () => {
+  if (STATE.layoutMode !== "flow" || !STATE.flow) return;
+  STATE.flow.lineCache.clear();
+  requestFlowRender();
+});
 
 // Sample theme colors once per render pass instead of per block per frame.
 function getFlowCanvasTheme() {
@@ -2344,18 +2414,27 @@ function getFlowCanvasTheme() {
     return STATE.flow.theme;
   }
 
-  const rootStyle = getComputedStyle(document.documentElement);
-  const pick = (name, fallback) => (rootStyle.getPropertyValue(name) || "").trim() || fallback;
+  // The tokens hold light-dark(), which a canvas can't read: an element's
+  // colour property gives the resolved value.
+  const probe = document.createElement("i");
+  probe.hidden = true;
+  document.body.appendChild(probe);
+  const pick = (name, fallback) => {
+    probe.style.color = `var(${name})`;
+    return getComputedStyle(probe).color || fallback;
+  };
 
   const theme = {
-    blockBg: pick("--block-bg", "#fff"),
-    blockBorder: pick("--block-border", "#000"),
-    channelBorder: pick("--channel-block-border", "#17ac10"),
-    channelText: pick("--channel-block-text", "#17ac10"),
-    textColor: pick("--text-color", "#111"),
-    visPublic: pick("--vis-public-color", "#17ac10"),
-    visPrivate: pick("--vis-private-color", "#c32222"),
+    blockBg: pick("--lok-surface", "#fff"),
+    blockBorder: pick("--lok-line-outer", "#333"),
+    textColor: pick("--lok-text", "#333"),
+    mutedColor: pick("--lok-muted", "#666"),
+    visPublic: pick("--lok-ok", "#117f0c"),
+    visPublicBorder: pick("--lok-ok-mark", "#17ac10"),
+    visPrivate: pick("--lok-danger", "#b91f1f"),
+    shadow: pick("--lok-shade-1", "rgba(0, 0, 0, 0.2)"),
   };
+  probe.remove();
   if (STATE.flow) {
     STATE.flow.theme = theme;
   }
@@ -2372,7 +2451,7 @@ function getChannelBlockCanvasStyle(block, theme) {
 
   switch (block.visibility) {
     case "public":
-      return { text: theme.visPublic, border: theme.visPublic, label };
+      return { text: theme.visPublic, border: theme.visPublicBorder, label };
     case "private":
       return { text: theme.visPrivate, border: theme.visPrivate, label };
     default:
@@ -2721,12 +2800,10 @@ function drawFlowChannelBlock(ctx, block, theme, contentX, contentY, contentWidt
 
 // Placeholder while a block's image (or GIF overlay) is still loading.
 function drawFlowLoadingLabel(ctx, theme, contentX, contentY, contentWidth, contentHeight) {
-  ctx.fillStyle = theme.textColor;
-  ctx.globalAlpha = 0.7;
+  ctx.fillStyle = theme.mutedColor;
   ctx.font = `${CONFIG.flowTextFontSize}px ${FLOW_FONT_STACK}`;
   ctx.textAlign = "center";
   ctx.fillText("Loading image...", contentX + contentWidth / 2, contentY + Math.max(0, contentHeight / 2 - CONFIG.flowTextFontSize / 2));
-  ctx.globalAlpha = 1;
 }
 
 function drawFlowCanvasBlock(ctx, placement, theme, shadow) {
@@ -2752,10 +2829,10 @@ function drawFlowCanvasBlock(ctx, placement, theme, shadow) {
   ctx.lineWidth = borderWidth;
   ctx.beginPath();
   ctx.rect(borderWidth / 2, borderWidth / 2, width - borderWidth, height - borderWidth);
-  // Same drop shadow as DOM blocks (3px 3px 5px rgba(0,0,0,0.3)); shadow
+  // Same drop shadow as DOM blocks (--lok-shadow-card); shadow
   // params are device-space, so they arrive pre-scaled per render pass.
   // Only the card fill casts it, contents draw shadow-free.
-  ctx.shadowColor = "rgba(0, 0, 0, 0.3)";
+  ctx.shadowColor = theme.shadow;
   ctx.shadowOffsetX = shadow.offset;
   ctx.shadowOffsetY = shadow.offset;
   ctx.shadowBlur = shadow.blur;
@@ -3504,18 +3581,19 @@ const moreThemeButton = document.getElementById("more-theme-button");
 // Toggle more menu only when clicking the more button
 moreButton.addEventListener("click", (e) => {
   e.stopPropagation();
+  closePickMenus();
   moreMenu.classList.toggle("show");
 });
 
 // Link more menu buttons to original buttons' functionality
 moreTileButton.addEventListener("click", () => {
-  toggleLayoutModeMenu(moreTileButton);
+  toggleLayoutModeMenu(moreButton);
   moreMenu.classList.remove("show");
 });
 
-// The theme toggle's handler relabels this button too.
 moreThemeButton.addEventListener("click", () => {
-  document.getElementById("theme-toggle").click();
+  togglePickMenu("theme-menu", moreButton);
+  moreMenu.classList.remove("show");
 });
 
 // Function to update theme colors for browsers and PWAs status bars and title bars
@@ -3523,7 +3601,7 @@ function updatePWAThemeColors(theme) {
   const isDark = theme === "dark" || (theme === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
 
   // Header color in the theme-color meta tag (Chrome, Firefox, and others)
-  document.getElementById("theme-color-meta")?.setAttribute("content", isDark ? "#1A1A1A" : "#f0f0f0");
+  document.getElementById("theme-color-meta")?.setAttribute("content", getComputedStyle(document.getElementById("header-bar")).backgroundColor);
 
   // iOS status bar style (Safari and PWA mode)
   document.getElementById("ios-status-bar-meta")?.setAttribute("content", isDark ? "black-translucent" : "default");
@@ -3551,10 +3629,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const currentTheme = document.documentElement.getAttribute("data-theme");
     if (currentTheme === "system") {
       updatePWAThemeColors("system");
-      if (STATE.layoutMode === "flow" && STATE.flow) {
-        STATE.flow.theme = null;
-        requestFlowRender();
-      }
+      redrawFlowTheme();
     }
   });
 });

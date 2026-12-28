@@ -12,5 +12,8 @@
 # fetching the new one (no build step, so file names can't carry a version).
 /js/*
   Cache-Control: public, max-age=300, stale-while-revalidate=86400
+# Font names carry a hash of their content.
+/fonts/*
+  Cache-Control: public, max-age=31536000, immutable
 /css/*
   Cache-Control: public, max-age=300, stale-while-revalidate=86400

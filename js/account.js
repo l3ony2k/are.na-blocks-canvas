@@ -399,8 +399,8 @@ function ensureLoginDialog() {
   const cancelButton = document.createElement("button");
   cancelButton.textContent = "Cancel";
 
-  buttonGroup.appendChild(connectButton);
   buttonGroup.appendChild(cancelButton);
+  buttonGroup.appendChild(connectButton);
   content.appendChild(title);
   content.appendChild(note);
   content.appendChild(input);
@@ -851,8 +851,8 @@ function showRandomSurfIntro() {
       dialog.style.display = "none";
     });
 
-    buttonGroup.appendChild(goButton);
     buttonGroup.appendChild(cancelButton);
+    buttonGroup.appendChild(goButton);
     content.appendChild(buttonGroup);
     dialog.appendChild(content);
     document.body.appendChild(dialog);

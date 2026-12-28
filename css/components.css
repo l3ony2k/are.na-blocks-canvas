@@ -4,16 +4,17 @@
     left: 0;
     width: 100%;
     height: var(--header-height);
-    background-color: var(--header-bg);
-    border-bottom: 1px solid var(--internal-border);
+    background-color: var(--lok-bar);
+    border-bottom: 1px solid var(--lok-line-inner);
     display: flex;
     align-items: center;
     padding: 0 10px;
     z-index: 10001;
     gap: 10px;
     font-size: 14px;
-    font-family: var(--font-mono);
+    font-family: var(--lok-mono);
     user-select: none;
+    line-height: 1.4;
 }
 
 #header-bar-logo {
@@ -24,11 +25,10 @@
 #app-menu-button {
     display: flex;
     align-items: center;
-    height: 24px;
+    height: var(--lok-ctl);
     padding: 2px;
     background: none;
     border: none;
-    cursor: pointer;
 }
 
 #app-menu-button svg {
@@ -37,7 +37,7 @@
 }
 
 #app-menu-button svg path {
-    fill: var(--icon-color);
+    fill: var(--lok-text);
     transition: opacity 0.2s ease;
 }
 
@@ -54,9 +54,9 @@
     left: 0;
     min-width: 190px;
     max-width: min(320px, 85vw);
-    background-color: var(--header-bg);
-    border: 1px solid var(--header-border);
-    box-shadow: var(--shadow);
+    background-color: var(--lok-raised);
+    border: 1px solid var(--lok-line-outer);
+    box-shadow: var(--lok-shadow-menu);
     flex-direction: column;
     z-index: 10004;
 }
@@ -78,15 +78,16 @@
     text-align: left;
     background: none;
     border: none;
-    color: var(--text-color);
+    color: var(--lok-text);
     font-family: inherit;
     font-size: 14px;
-    padding: 6px 8px;
-    cursor: pointer;
+    padding: 0 10px;
+    min-height: var(--lok-row-h);
+    line-height: 1.3;
 }
 
 .app-menu-item > button:hover {
-    background-color: var(--button-hover);
+    background-color: var(--lok-row-hover);
 }
 
 .app-menu-item .app-menu-label {
@@ -95,20 +96,19 @@
     white-space: nowrap;
 }
 
-.app-menu-item .submenu-arrow {
-    opacity: 0.6;
-    flex-shrink: 0;
+.app-menu-item .submenu-arrow {    flex-shrink: 0;
+    color: var(--lok-muted);
 }
 
 .app-menu-separator {
-    border-top: 1px solid var(--internal-border);
+    border-top: 1px solid var(--lok-line-inner);
 }
 
 .app-menu-hint,
 .channel-dropdown-hint {
-    padding: 6px 8px;
+    padding: 6px 10px;
     font-size: 12px;
-    opacity: 0.6;
+    color: var(--lok-muted);
 }
 
 .app-submenu {
@@ -130,9 +130,9 @@
         top: -1px;
         min-width: 200px;
         max-width: min(320px, 60vw);
-        background-color: var(--header-bg);
-        border: 1px solid var(--header-border);
-        box-shadow: var(--shadow);
+        background-color: var(--lok-raised);
+        border: 1px solid var(--lok-line-outer);
+        box-shadow: var(--lok-shadow-menu);
         z-index: 10005;
     }
 
@@ -152,7 +152,7 @@
         }
 
         .app-menu-item.has-submenu:hover > button {
-            background-color: var(--button-hover);
+            background-color: var(--lok-row-hover);
         }
     }
 }
@@ -161,7 +161,7 @@
 @media (max-width: 768px) {
     .app-submenu {
         margin-left: 10px;
-        border-left: 2px solid var(--internal-border);
+        border-left: 2px solid var(--lok-line-inner);
     }
 }
 
@@ -170,25 +170,26 @@
     text-align: left;
     background: none;
     border: none;
-    color: var(--text-color);
+    color: var(--lok-text);
     font-family: inherit;
     font-size: 13px;
-    padding: 5px 8px;
-    cursor: pointer;
+    padding: 0 10px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    min-height: var(--lok-row-h);
+    line-height: 1.3;
 }
 
 .app-submenu button:hover {
-    background-color: var(--button-hover);
+    background-color: var(--lok-row-hover);
 }
 
 .app-menu-avatar {
     width: 16px;
     height: 16px;
     object-fit: cover;
-    border: 1px solid var(--internal-border);
+    border: 1px solid var(--lok-line-inner);
     vertical-align: -3px;
     margin-right: 6px;
 }
@@ -196,7 +197,7 @@
 /* Submenu row with a dim right-aligned annotation (relative time) */
 .app-submenu .submenu-row {
     display: flex;
-    align-items: baseline;
+    align-items: center;
     justify-content: space-between;
     gap: 10px;
 }
@@ -213,25 +214,25 @@
 .pane-picker-count {
     flex-shrink: 0;
     font-size: 11px;
-    opacity: 0.5;
+    color: var(--lok-muted);
 }
 
 .app-submenu .submenu-view-all {
-    border-top: 1px solid var(--internal-border);
-    color: var(--link-color);
+    border-top: 1px solid var(--lok-line-inner);
+    color: var(--lok-link);
 }
 
 /* Channel visibility colors */
 .vis-public {
-    color: var(--vis-public-color);
+    color: var(--lok-ok);
 }
 
 .vis-private {
-    color: var(--vis-private-color);
+    color: var(--lok-danger);
 }
 
 .vis-closed {
-    color: var(--vis-closed-color);
+    color: var(--lok-text);
 }
 
 #channel-input-group {
@@ -244,19 +245,20 @@
 #channel-title-display {
     flex: 1;
     min-width: 0;
-    height: 24px;
+    height: var(--lok-ctl);
     padding: 2px 7px;
     display: flex;
     align-items: center;
     gap: 8px;
     overflow: hidden;
-    background-color: var(--block-bg);
-    border: 1px solid var(--control-border);
+    background-color: var(--lok-surface);
+    border: 1px solid var(--lok-line-inner);
     border-right: none;
-    color: var(--text-color);
+    color: var(--lok-text);
     font: inherit;
     text-align: left;
     cursor: text;
+    line-height: 1.2;
 }
 
 #channel-title-name,
@@ -275,8 +277,8 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-size: 10px;
-    opacity: 0.65;
+    font-size: 11px;
+    color: var(--lok-muted);
 }
 
 /* Facts side by side (fillMetaList): space sets them apart, no separator
@@ -307,14 +309,14 @@
 
 #channel-input-group.channel-status-public #channel-title-display,
 #channel-input-group.channel-status-public #channel-slug-input {
-    border-color: color-mix(in srgb, var(--vis-public-color) 55%, transparent);
-    color: color-mix(in srgb, var(--vis-public-color) 70%, var(--text-color));
+    border-color: color-mix(in srgb, var(--lok-ok-mark) 55%, transparent);
+    color: var(--lok-ok);
 }
 
 #channel-input-group.channel-status-private #channel-title-display,
 #channel-input-group.channel-status-private #channel-slug-input {
-    border-color: color-mix(in srgb, var(--vis-private-color) 55%, transparent);
-    color: color-mix(in srgb, var(--vis-private-color) 70%, var(--text-color));
+    border-color: color-mix(in srgb, var(--lok-danger) 55%, transparent);
+    color: var(--lok-danger);
 }
 
 /* Channel suggestion box: the top bar's my-channels dropdown and the panes'
@@ -323,9 +325,9 @@
 .pane-channel-dropdown {
     max-height: min(420px, 65vh);
     overflow-y: auto;
-    background-color: var(--detail-bg);
-    border: 1px solid var(--block-border);
-    box-shadow: var(--shadow);
+    background-color: var(--lok-raised);
+    border: 1px solid var(--lok-line-outer);
+    box-shadow: var(--lok-shadow-menu);
 }
 
 /* My-channels dropdown under the search input */
@@ -345,14 +347,13 @@
 /* Group headers; the pane picker's section headings look the same. */
 .channel-dropdown-header,
 .pane-picker-heading {
-    padding: 5px 8px;
+    padding: 6px 10px;
     font-size: 11px;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-    border-bottom: 1px solid var(--internal-border);
+    border-bottom: 1px solid var(--lok-line-inner);
     position: sticky;
     top: 0;
-    background-color: var(--detail-bg);
+    background-color: var(--lok-raised);
+    color: var(--lok-muted);
 }
 
 /* Row buttons: channel dropdown, connections, searchable lists. */
@@ -364,19 +365,19 @@
     align-items: baseline;
     justify-content: space-between;
     gap: 10px;
-    padding: 6px 8px;
+    padding: 6px 10px;
     background: none;
     border: none;
-    color: var(--text-color);
+    color: var(--lok-text);
     font-family: inherit;
     font-size: 13px;
     text-align: left;
-    cursor: pointer;
+    line-height: 1.3;
 }
 
 .channel-dropdown-item:hover,
 .channel-dropdown-item.active {
-    background-color: var(--button-hover);
+    background-color: var(--lok-row-hover);
 }
 
 .channel-dropdown-title {
@@ -388,29 +389,28 @@
 .channel-dropdown-load-more,
 .connections-load-more {
     width: 100%;
-    padding: 6px 8px;
+    padding: 6px 10px;
     background: none;
     border: none;
-    border-top: 1px solid var(--internal-border);
-    color: var(--link-color);
+    border-top: 1px solid var(--lok-line-inner);
+    color: var(--lok-text-2);
     font-family: inherit;
     font-size: 12px;
-    cursor: pointer;
 }
 
 .channel-dropdown-load-more:hover:not(:disabled) {
-    background-color: var(--button-hover);
+    background-color: var(--lok-row-hover);
 }
 
 #channel-slug-input {
     flex-grow: 1;
-    height: 24px;
-    background-color: var(--block-bg);
-    color: var(--text-color);
-    border: 1px solid var(--control-border);
+    height: var(--lok-ctl);
+    background-color: var(--lok-surface);
+    color: var(--lok-text);
+    border: 1px solid var(--lok-line-inner);
     border-right: none;
     padding: 0 5px;
-    font-family: var(--font-mono);
+    font-family: var(--lok-mono);
     font-size: 14px;
 }
 
@@ -418,51 +418,57 @@
 #tile-button,
 #theme-toggle,
 #more-button {
-    height: 24px;
-    padding: 0 5px;
-    background-color: var(--button-bg);
-    border: 1px solid var(--control-border);
-    color: var(--text-color);
-    cursor: pointer;
-    font-family: var(--font-mono);
+    height: var(--lok-ctl);
+    padding: 0 8px;
+    background-color: var(--lok-control);
+    border: 1px solid var(--lok-line-inner);
+    color: var(--lok-text);
+    font-family: var(--lok-mono);
     font-size: 14px;
-    transition: all 0.2s ease;
-    width: 50px;
+    transition: background-color var(--lok-fast);
+    width: auto;
     display: flex;
     align-items: center;
     justify-content: center;
+    min-width: 50px;
+    line-height: 1;
 }
 
 #goto-button:hover,
 #tile-button:hover,
 #theme-toggle:hover,
 #more-button:hover {
-    background-color: var(--button-hover);
+    background-color: var(--lok-control-hover);
+}
+
+#tile-button[aria-expanded="true"],
+#theme-toggle[aria-expanded="true"] {
+    background-color: var(--lok-control-on);
 }
 
 #log-output {
     position: fixed;
-    top: 50px;
+    top: calc(var(--header-height) + 15px);
     left: 0;
     width: 100%;
     padding: 5px 10px;
     font-size: 12px;
-    font-family: var(--font-mono);
-    color: var(--log-text);
-    background-color: var(--log-bg);
+    font-family: var(--lok-mono);
+    color: var(--lok-bg);
+    background-color: var(--lok-text);
     z-index: 99;
-    overflow: scroll;
+    overflow: auto;
     max-height: 80vh;
     display: none;
 }
 
 #loading-container {
     position: fixed;
-    top: 30px;
+    top: calc(var(--header-height) - 5px);
     left: 0;
     width: 100%;
     height: 20px;
-    background-color: var(--loading-bg);
+    background-color: var(--lok-control);
     z-index: 9999;
     display: none;
 }
@@ -470,7 +476,7 @@
 #loading-bar {
     height: 100%;
     width: 0;
-    background-color: var(--loading-bar);
+    background-color: var(--lok-text);
     transition: width 0.2s ease;
 }
 
@@ -481,10 +487,10 @@
     transform: translate(-50%, -50%);
     width: 80%;
     max-width: 800px;
-    max-height: 90vh;
-    background-color: var(--detail-bg);
-    border: 3px solid var(--detail-border);
-    box-shadow: 5px 5px 10px rgba(0, 0, 0, 0.5);
+    max-height: min(90vh, calc(100dvh - 32px));
+    background-color: var(--lok-surface);
+    border: 2px solid var(--lok-line-outer);
+    box-shadow: var(--lok-shadow-dialog);
     padding: 0;
     display: flex;
     flex-direction: column;
@@ -498,71 +504,76 @@
     position: sticky;
     top: 0;
     width: 100%;
-    background-color: var(--detail-header-bg);
-    padding: 0 10px;
+    background-color: var(--lok-bar);
+    padding: 0 5px 0 8px;
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     z-index: 10001;
-    border-bottom: 2px solid var(--internal-border);
+    border-bottom: 1px solid var(--lok-line-inner);
     overflow-x: hidden;
     flex-shrink: 0;
+    height: var(--lok-title-h);
+    gap: 8px;
 }
 
 .detail-view-header > div {
     display: flex;
     align-items: center;
-    /* gap: 10px; */
+    flex: none;
+    gap: 2px;
 }
 
 .detail-view-title {
-    font-size: 1.5em;
-    font-weight: bold;
+    font-size: 14px;
+    font-weight: 400;
     margin: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    max-width: 75%;
+    flex: 1;
+    min-width: 0;
+    line-height: 1.4;
 }
 
 .detail-view-arena-link {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    padding: 5px;
+    padding: 0;
     touch-action: manipulation;
-    cursor: pointer;
+    width: calc(var(--lok-title-h) - 11px);
+    height: calc(var(--lok-title-h) - 11px);
 }
 
 .detail-view-arena-link svg {
-    width: 30px;
-    height: 30px;
+    width: 18px;
+    height: 18px;
 }
 
 .detail-view-arena-link svg path {
-    fill: var(--icon-color);
+    fill: var(--lok-text);
     transition: opacity 0.2s ease;
 }
 
-.detail-view-arena-link:hover svg path {
-    opacity: 0.7;
+.detail-view-arena-link:hover,
+.detail-view-close-wrapper:hover {
+    background-color: var(--lok-control-hover);
 }
 
 .detail-view-close-wrapper {
-    cursor: pointer;
-    width: 40px;
-    height: 40px;
+    width: calc(var(--lok-title-h) - 11px);
+    height: calc(var(--lok-title-h) - 11px);
     display: flex;
     align-items: center;
     justify-content: center;
-    padding: 5px;
+    padding: 0;
     touch-action: manipulation;
 }
 
 .detail-view-close {
-    width: 30px;
-    height: 30px;
+    width: 20px;
+    height: 20px;
 }
 
 .detail-view-close svg {
@@ -571,12 +582,8 @@
 }
 
 .detail-view-close svg path {
-    stroke: var(--icon-color);
+    stroke: var(--lok-text);
     transition: opacity 0.2s ease;
-}
-
-.detail-view-close:hover svg path {
-    opacity: 0.7;
 }
 
 .detail-view-content-wrapper {
@@ -600,7 +607,7 @@
    top or bottom, so the spacing around it is even. */
 .detail-prose {
     line-height: 1.6;
-    padding: 8px 14px;
+    padding: 6px;
 }
 
 .detail-prose > :first-child {
@@ -621,11 +628,11 @@
 }
 
 .detail-view-meta {
-    background-color: var(--detail-meta-bg);
-    border-top: 1px solid var(--internal-border);
+    background-color: var(--lok-sunken);
+    border-top: 1px solid var(--lok-line-inner);
     padding: 10px;
     font-size: 12px;
-    font-family: var(--font-mono);
+    font-family: var(--lok-mono);
     z-index: 10001;
     /* Two columns when the panel is wide enough; wide items span both. */
     display: grid;
@@ -651,20 +658,16 @@
 
 /* Connections section inside detail-view meta */
 .connections-status {
-    opacity: 0.55;
-}
-
-.connections-toggle {
-    cursor: pointer;
+    color: var(--lok-muted);
 }
 
 .connections-list {
     display: none;
     margin: 6px 0 8px;
-    border: 1px solid var(--internal-border);
+    border: 1px solid var(--lok-line-inner);
     max-height: 240px;
     overflow-y: auto;
-    background-color: var(--detail-bg);
+    background-color: var(--lok-surface);
 }
 
 .connections-list.show {
@@ -673,7 +676,7 @@
 
 .connection-item {
     padding: 5px 8px;
-    border-bottom: 1px solid var(--internal-border);
+    border-bottom: 1px solid var(--lok-line-inner);
     font-size: 12px;
 }
 
@@ -682,7 +685,7 @@
 }
 
 .connection-item:hover {
-    background-color: var(--button-hover);
+    background-color: var(--lok-row-hover);
 }
 
 .connection-title {
@@ -693,18 +696,18 @@
 
 .connection-info {
     flex-shrink: 0;
-    opacity: 0.55;
     max-width: 45%;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    color: var(--lok-muted);
 }
 
 /* File mode: each connection row carries an "open in new pane" button. */
 .connection-row {
     display: flex;
     align-items: stretch;
-    border-bottom: 1px solid var(--internal-border);
+    border-bottom: 1px solid var(--lok-line-inner);
 }
 
 .connection-row:last-of-type {
@@ -726,25 +729,24 @@
     padding: 0;
     background: none;
     border: none;
-    border-left: 1px solid var(--internal-border);
-    color: var(--text-color);
-    cursor: pointer;
+    border-left: 1px solid var(--lok-line-inner);
+    color: var(--lok-muted);
     opacity: 0;
 }
 
 .connection-row:hover .connection-new-pane,
 .connection-new-pane:focus-visible {
-    opacity: 0.6;
+    opacity: 1;
 }
 
 .connection-new-pane:hover {
-    opacity: 1 !important;
-    background-color: var(--button-hover);
+    color: var(--lok-text);
+    background-color: var(--lok-row-hover);
 }
 
 @media (hover: none) {
     .connection-new-pane {
-        opacity: 0.6;
+        opacity: 1;
         width: 40px;
     }
 }
@@ -759,13 +761,13 @@
 
 
 .connections-load-more:hover {
-    background-color: var(--button-hover);
+    background-color: var(--lok-row-hover);
 }
 
 /* Comments inside the detail meta */
 .comment-item {
     padding: 6px 8px;
-    border-bottom: 1px solid var(--internal-border);
+    border-bottom: 1px solid var(--lok-line-inner);
     font-size: 12px;
 }
 
@@ -783,7 +785,7 @@
 
 .comment-author {
     font-weight: bold;
-    color: var(--link-color);
+    color: var(--lok-link);
     text-decoration: none;
 }
 
@@ -802,8 +804,8 @@
 
 /* Random surf: highlighted destination row */
 .connection-item.surf-target {
-    background-color: var(--button-hover);
-    outline: 2px solid var(--channel-block-border);
+    background-color: var(--lok-row-on);
+    outline: 2px solid var(--lok-link);
     outline-offset: -2px;
     animation: surf-target-pulse 0.7s ease-in-out infinite alternate;
 }
@@ -826,8 +828,7 @@
 .detail-stacked-overlay {
     position: absolute;
     inset: 0;
-    background: rgba(0, 0, 0, 0.06);
-    cursor: pointer;
+    background: var(--lok-scrim);
     z-index: 10002;
 }
 
@@ -844,13 +845,13 @@
        would only get half the screen and wrap early on phones. */
     width: max-content;
     max-width: min(680px, calc(100vw - 24px));
-    background-color: var(--detail-bg);
-    border: 2px solid var(--detail-border);
-    box-shadow: 4px 4px 8px rgba(0, 0, 0, 0.35);
-    padding: 8px 12px;
+    background-color: var(--lok-raised);
+    border: 1px solid var(--lok-line-outer);
+    box-shadow: var(--lok-shadow-menu);
+    padding: 8px 8px 8px 12px;
     font-size: 13px;
-    font-family: var(--font-mono);
-    color: var(--text-color);
+    font-family: var(--lok-mono);
+    color: var(--lok-text);
     z-index: 10006;
 }
 
@@ -863,26 +864,18 @@
 
 #app-toast button {
     flex-shrink: 0;
-    background: none;
-    border: 1px solid var(--control-border);
-    color: var(--text-color);
+    background: var(--lok-control);
+    border: 1px solid var(--lok-line-inner);
+    color: var(--lok-text);
     font-family: inherit;
     font-size: 12px;
-    padding: 2px 8px;
-    cursor: pointer;
+    padding: 0 8px;
+    height: var(--lok-ctl);
+    line-height: 1;
 }
 
 #app-toast button:hover {
-    background-color: var(--button-hover);
-}
-
-#app-toast .toast-action {
-    color: var(--link-color);
-    border-color: var(--link-color);
-}
-
-#app-toast .toast-dismiss {
-    opacity: 0.7;
+    background-color: var(--lok-control-hover);
 }
 
 /* User detail panel */
@@ -896,7 +889,7 @@
     width: 96px;
     height: 96px;
     object-fit: cover;
-    border: 1px solid var(--control-border);
+    border: 1px solid var(--lok-line-inner);
     flex-shrink: 0;
 }
 
@@ -929,25 +922,25 @@
     align-items: center;
     justify-content: center;
     box-sizing: border-box;
-    min-height: 34px;
-    padding: 8px 14px;
-    border: 1px solid var(--control-border);
+    min-height: var(--lok-ctl-form);
+    padding: 0 12px;
+    border: 1px solid var(--lok-line-inner);
     font-family: inherit;
-    font-size: 13px;
+    font-size: 14px;
     line-height: 1.2;
     text-decoration: none;
-    cursor: pointer;
 }
 
 .detail-action-primary {
-    background-color: var(--text-color);
-    border-color: var(--filled-control-border, var(--text-color));
-    color: var(--detail-bg);
-    font-weight: bold;
+    background-color: var(--lok-text);
+    border-color: var(--lok-text);
+    color: var(--lok-bg);
+    font-weight: 600;
 }
 
 .detail-action-primary:hover {
-    opacity: 0.82;
+    background-color: var(--lok-text-2);
+    border-color: var(--lok-text-2);
 }
 
 a.detail-action-button:hover {
@@ -955,39 +948,39 @@ a.detail-action-button:hover {
 }
 
 .detail-action-secondary {
-    background-color: var(--button-bg);
-    color: var(--text-color);
+    background-color: var(--lok-control);
+    color: var(--lok-text);
     font-weight: normal;
 }
 
 .detail-action-secondary:hover {
-    background-color: var(--button-hover);
+    background-color: var(--lok-control-hover);
 }
 
 /* Searchable list: sticky search on top, flush table-like rows */
 .searchable-list {
-    border: 1px solid var(--internal-border);
-    background-color: var(--detail-bg);
+    border: 1px solid var(--lok-line-inner);
+    background-color: var(--lok-surface);
 }
 
 .searchable-list-input {
     width: 100%;
-    padding: 8px 10px;
-    background-color: var(--block-bg);
-    color: var(--text-color);
+    padding: 0 10px;
+    background-color: var(--lok-surface);
+    color: var(--lok-text);
     border: none;
-    border-bottom: 1px solid var(--internal-border);
+    border-bottom: 1px solid var(--lok-line-inner);
     font-family: inherit;
     font-size: 13px;
     outline: none;
     position: sticky;
     top: 0;
     z-index: 1;
+    height: var(--lok-ctl-form);
 }
 
 .list-row {
-    padding: 7px 10px;
-    border-bottom: 1px solid var(--internal-border);
+    border-bottom: 1px solid var(--lok-line-inner);
 }
 
 .list-row:last-child {
@@ -995,7 +988,7 @@ a.detail-action-button:hover {
 }
 
 .list-row:hover {
-    background-color: var(--button-hover);
+    background-color: var(--lok-row-hover);
 }
 
 .list-row-label {
@@ -1007,29 +1000,30 @@ a.detail-action-button:hover {
 .list-row-info {
     flex-shrink: 0;
     font-size: 11px;
-    opacity: 0.55;
+    color: var(--lok-muted);
 }
 
 .searchable-list-hint {
     padding: 8px 10px;
     font-size: 12px;
-    opacity: 0.6;
+    color: var(--lok-muted);
 }
 
 /* Login dialog */
 #login-token-input {
     width: 100%;
-    padding: 8px;
-    margin-top: 5px;
-    background-color: var(--block-bg);
-    color: var(--text-color);
-    border: 1px solid var(--control-border);
+    padding: 0 8px;
+    margin-top: 0;
+    background-color: var(--lok-surface);
+    color: var(--lok-text);
+    border: 1px solid var(--lok-line-inner);
     font-family: inherit;
     font-size: 14px;
+    height: var(--lok-ctl-form);
 }
 
 #login-error {
-    color: var(--vis-private-color);
+    color: var(--lok-danger);
     font-size: 12px;
     text-align: left;
     min-height: 16px;
@@ -1037,14 +1031,8 @@ a.detail-action-button:hover {
 }
 
 .modal-content .modal-note {
-    font-size: 12px;
-    text-align: left;
+    font-size: 13px;
     line-height: 1.5;
-    opacity: 0.85;
-}
-
-.modal-content .modal-note a {
-    color: var(--link-color);
 }
 
 #more-button,
@@ -1056,102 +1044,112 @@ a.detail-action-button:hover {
     position: absolute;
     top: 100%;
     right: 5px;
-    background-color: var(--header-bg);
-    border: 1px solid var(--header-border);
-    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
+    min-width: 140px;
+    background-color: var(--lok-raised);
+    border: 1px solid var(--lok-line-outer);
+    box-shadow: var(--lok-shadow-menu);
     flex-direction: column;
-    padding: 5px;
-    gap: 5px;
     z-index: 10002;
 }
 
 #more-menu button {
     width: 100%;
-    background-color: var(--button-bg);
-    border: 1px solid var(--control-border);
-    color: var(--text-color);
+    background-color: transparent;
+    border: 0;
+    color: var(--lok-text);
     display: flex;
     align-items: center;
-    justify-content: center;
-    font-family: var(--font-mono);
+    justify-content: flex-start;
+    font-family: var(--lok-mono);
 }
 
 #more-menu button:hover {
-    background-color: var(--button-hover);
+    background-color: var(--lok-row-hover);
 }
 
 /* Modal Dialog Styles */
 .modal-dialog {
     position: fixed;
-    top: 0;
-    left: 0;
-    width: 100%;
-    height: 100%;
-    background-color: rgba(0, 0, 0, 0.5);
+    inset: 0;
+    background-color: var(--lok-scrim);
     display: none;
     justify-content: center;
     align-items: center;
     z-index: 10003; /* Higher than detail view */
 }
 
+/* The heading is the window's title bar and stays while the rest scrolls. */
 .modal-content {
-    background-color: var(--detail-bg);
-    border: 3px solid var(--detail-border);
-    box-shadow: 0 5px 15px rgba(0, 0, 0, 0.5);
-    width: 90%;
-    max-width: 400px;
-    padding: 20px;
-    text-align: center;
+    width: min(440px, calc(100vw - 32px));
+    max-height: calc(100dvh - 32px);
+    overflow-y: auto;
+    padding: 0 16px 16px;
+    background-color: var(--lok-surface);
+    border: 2px solid var(--lok-line-outer);
+    box-shadow: var(--lok-shadow-dialog);
 }
 
 .modal-content h3 {
-    margin-top: 0;
-    color: var(--text-color);
-    font-size: 1.3em;
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    flex: none;
+    height: var(--lok-title-h);
+    margin: 0 -16px 16px;
+    padding: 0 8px;
+    background-color: var(--lok-bar);
+    border-bottom: 1px solid var(--lok-line-inner);
+    font-size: 14px;
+    font-weight: 400;
 }
 
 .modal-content p {
-    margin-bottom: 20px;
-    color: var(--text-color);
-    font-size: 1em;
-    line-height: 1.4;
+    margin: 0 0 16px;
+    font-size: 14px;
+    line-height: 1.6;
 }
 
+/* The main action is last, cancel before it. */
 .button-group {
     display: flex;
-    justify-content: center;
-    gap: 10px;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
 }
 
 .button-group button {
-    padding: 8px 16px;
-    background-color: var(--button-bg);
-    border: 1px solid var(--control-border);
-    color: var(--text-color);
-    cursor: pointer;
-    font-family: var(--font-mono);
+    height: var(--lok-ctl-form);
+    min-width: 76px;
+    padding: 0 12px;
+    background-color: var(--lok-control);
+    border: 1px solid var(--lok-line-inner);
+    color: var(--lok-text);
+    font-family: inherit;
     font-size: 14px;
-    min-width: 100px;
-    transition: background-color 0.2s;
+    transition: background-color var(--lok-fast);
 }
 
-.button-group button:hover {
-    background-color: var(--button-hover);
+.button-group button:hover:not(:disabled) {
+    background-color: var(--lok-control-hover);
 }
 
-#load-more-blocks-btn {
-    background-color: var(--channel-block-border);
-    color: white;
+.button-group button:last-child {
+    background-color: var(--lok-text);
+    border-color: var(--lok-text);
+    color: var(--lok-bg);
 }
 
-#load-more-blocks-btn:hover {
-    background-color: var(--link-color);
+.button-group button:last-child:hover:not(:disabled) {
+    background-color: var(--lok-text-2);
+    border-color: var(--lok-text-2);
 }
 
 @media (max-width: 768px) {
     #header-bar {
         height: auto;
-        min-height: 40px;
+        min-height: var(--header-height);
         padding: 5px;
         flex-wrap: wrap;
         justify-content: flex-start;
@@ -1168,21 +1166,13 @@ a.detail-action-button:hover {
         order: 2;
         flex: 1;
         min-width: 120px;
-        display: flex;
-        margin: 0;
     }
 
+    /* 16px: iOS zooms into smaller fields */
     #channel-slug-input {
-        height: 32px;
         font-size: 16px;
+        min-width: 0;
         padding: 0 8px;
-        flex: 1;
-        margin: 0;
-    }
-
-    #channel-title-display {
-        height: 32px;
-        padding: 3px 8px;
     }
 
     #channel-title-meta {
@@ -1191,13 +1181,12 @@ a.detail-action-button:hover {
 
     #goto-button {
         order: 3;
-        height: 32px;
-        margin: 0;
     }
 
     #more-button {
         order: 4;
         display: flex;
+        min-width: 32px;
     }
 
     #tile-button,
@@ -1205,14 +1194,10 @@ a.detail-action-button:hover {
         display: none;
     }
 
-    #goto-button,
-    #more-button,
     #more-menu button {
-        height: 32px;
-        min-width: 32px;
+        height: var(--lok-row-h);
         padding: 0 12px;
         font-size: 14px;
-        width: auto;
     }
 
     #more-menu.show {
@@ -1220,54 +1205,22 @@ a.detail-action-button:hover {
     }
 
     #goto-button:active,
-    #more-button:active,
-    #more-menu button:active {
-        background-color: var(--button-hover);
+    #more-button:active {
+        background-color: var(--lok-control-on);
     }
 
     /* Detail View Mobile Styles */
     .detail-view {
+        width: calc(100vw - 32px);
         max-height: 75vh;
     }
 
-    .detail-view-title {
-        font-size: 1.2em;
-        max-width: 60%;
-    }
-
-    .detail-view-content p {
-        font-size: 0.9rem;
+    .detail-view-content :is(p, div) {
+        font-size: 14px;
     }
 
     .detail-view-content h2 {
-        font-size: 1.1rem;
-    }
-
-    .detail-view-content div {
-        font-size: 0.9rem;
-    }
-
-    .detail-view-meta {
-        font-size: 11px;
-    }
-
-    .modal-content {
-        width: 95%;
-        padding: 15px;
-    }
-
-    .modal-content h3 {
-        font-size: 1.1em;
-    }
-
-    .modal-content p {
-        font-size: 0.9em;
-    }
-
-    .button-group button {
-        padding: 6px 12px;
-        font-size: 12px;
-        min-width: 80px;
+        font-size: 16px;
     }
 }
 
@@ -1287,57 +1240,83 @@ a.detail-action-button:hover {
 }
 
 .detail-action-button.detail-action-danger {
-    color: var(--vis-private-color);
+    color: var(--lok-danger);
 }
 
-/* The layout-mode menu is in every mode; File mode's own menus (.pane-menu,
-   panes.css) look the same. */
-#layout-mode-menu {
-  position: fixed;
-  display: none;
-  min-width: 190px;
-  background: var(--header-bg);
-  border: 1px solid var(--header-border);
-  box-shadow: var(--shadow);
-  z-index: 10005;
+/* The mode and theme menus are in every mode; File mode's own menus
+   (.pane-menu, panes.css) look the same. */
+.pick-menu {
+    position: fixed;
+    display: none;
+    min-width: 180px;
+    max-height: calc(100dvh - var(--header-height) - 16px);
+    overflow-y: auto;
+    background: var(--lok-raised);
+    border: 1px solid var(--lok-line-outer);
+    box-shadow: var(--lok-shadow-menu);
+    font-size: 14px;
+    user-select: none;
+    z-index: 10005;
 }
 
-#layout-mode-menu.show {
-  display: flex;
-  flex-direction: column;
+.pick-menu.show {
+    display: block;
 }
 
-#layout-mode-menu button:hover:not(:disabled) {
-  background: var(--button-hover);
+.pick-menu button {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    min-height: var(--lok-row-h);
+    padding: 0 10px;
+    color: var(--lok-text);
+    background: none;
+    border: 0;
+    font: inherit;
+    line-height: 1.3;
+    text-align: left;
 }
 
-#layout-mode-menu button:disabled {
-  color: var(--text-color);
-  cursor: default;
+.pick-menu button:hover,
+.pick-menu button:focus-visible {
+    background: var(--lok-row-hover);
 }
 
-#layout-mode-menu button:disabled .layout-mode-label {
-  opacity: 0.38;
+/* What is chosen has a tick; the others keep its place free. */
+.pick-menu button::before {
+    content: "";
+    flex: none;
+    width: 12px;
+    height: 12px;
 }
 
-#layout-mode-menu button {
-  width: 100%;
-  padding: 6px 8px;
-  color: var(--text-color);
-  background: none;
-  border: 0;
-  font: inherit;
-  font-size: 14px;
-  text-align: left;
-  cursor: pointer;
+.pick-menu button[aria-checked="true"]::before {
+    background: currentColor;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='square'%3E%3Cpath d='m2 6.5 2.5 2.5L10 3.5'/%3E%3C/svg%3E");
 }
 
-#layout-mode-menu .layout-mode-separator {
-  height: 1px;
-  background: var(--internal-border);
+/* A taste of each colour set, in its own colours */
+.pick-menu i {
+    margin-left: auto;
+    width: 12px;
+    height: 12px;
+    background: linear-gradient(135deg, var(--lok-bg) 50%, var(--lok-muted) 50%);
+    border: 1px solid var(--lok-line-outer);
 }
 
-#layout-mode-menu [hidden] {
+.pick-menu-head {
+    padding: 8px 10px 4px 30px;
+    font-size: 11px;
+    color: var(--lok-muted);
+}
+
+.pick-menu-separator {
+    height: 1px;
+    background: var(--lok-line-inner);
+}
+
+.pick-menu [hidden] {
     display: none;
 }
 
@@ -1369,7 +1348,7 @@ a.detail-action-button:hover {
     display: none;
 }
 
-.embed .pane-title {
+.embed .pane-header .pane-title {
     cursor: default;
 }
 
@@ -1388,22 +1367,21 @@ a.detail-action-button:hover {
 
 .embed-shown-count {
     padding: 2px 6px;
-    background-color: var(--bg-color);
-    color: var(--text-color);
-    opacity: 0.8;
+    background-color: var(--lok-bg);
+    color: var(--lok-muted);
 }
 
 #embed-shown-note button {
-    padding: 3px 8px;
-    background-color: var(--block-bg);
-    border: 1px solid var(--control-border);
-    color: var(--text-color);
+    padding: 0 8px;
+    background-color: var(--lok-control);
+    border: 1px solid var(--lok-line-inner);
+    color: var(--lok-text);
     font: inherit;
-    cursor: pointer;
+    height: var(--lok-ctl);
 }
 
 #embed-shown-note button:hover {
-    background-color: var(--button-hover);
+    background-color: var(--lok-control-hover);
 }
 
 /* The progress log is for the full app; an embed keeps just the bar. */

@@ -1,5 +1,14 @@
 # Changelog
 
+## 5.1.0 — 2026-12-28
+
+- The theme button opens a menu: system, light or dark, and four color sets (default, soft, cold, warm).
+- One look with the other lok sites: Ioskeley Mono, a softer dot grid, slim window title bars, lighter shadows and backdrops, one button height per bar, ticks in menus.
+- Quiet text is readable now: it was faded with transparency, down to a contrast of 2.1 in light mode.
+- Dialogs put the main action last, with cancel before it.
+- Phones: the top bar no longer covers the first pixels of flow mode; larger buttons.
+- Scrollbars are the system's own; classic ones (Windows, many Linux desktops) are drawn thin over the content.
+
 ## 5.0.0 — 2026-11-28
 
 ### Modes

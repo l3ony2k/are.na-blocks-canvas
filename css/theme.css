@@ -1,114 +1,171 @@
-/* Design tokens. Light values live on :root; the dark values are defined twice
-   (system theme under a dark colour scheme, and the explicit dark theme)
-   because plain CSS can't share one declaration block between a media query
-   and an attribute selector. Keep the two dark blocks identical, and define
-   every token in all three blocks. */
+/* Fonts: Ioskeley Mono in two parts, Latin first. The second part, bold and
+   italic load only when a page shows them. Chinese and Japanese use the system
+   font: channels can hold any text. */
+@font-face{font-family:"Ioskeley Mono";font-weight:400;font-style:normal;font-display:swap;src:url("../fonts/mono-regular.10b6af0c.woff2") format("woff2");unicode-range:U+20-7E,U+A0-FF,U+2000-200D,U+2010-2029,U+202F-2064,U+2190-21FF}
+@font-face{font-family:"Ioskeley Mono";font-weight:400;font-style:normal;font-display:swap;src:url("../fonts/mono-regular-more.d04d2941.woff2") format("woff2");unicode-range:U+100-17F,U+1AB,U+1AE,U+218-21B,U+237,U+24B,U+256,U+26B,U+26D,U+273,U+279,U+27B,U+27D-27E,U+282,U+285,U+288,U+290,U+2AF,U+2B5,U+300-36F,U+1D6C-1D76,U+1D80-1D9A,U+1DA9-1DAA,U+1DAF,U+1DB3,U+1DB5,U+1DBC,U+1E03,U+1E0B,U+1E23,U+2070,U+2074-2079,U+2080-2089,U+20A1,U+20A3-20AF,U+20B1-20B5,U+20B8-20BA,U+20BC-20BF,U+20D2,U+20D8,U+20EB,U+2200-22FF,U+2500-25FF,U+2948,U+2ADC,U+2AEE,U+2B30,U+2C62,U+2C64,U+A78E,U+A794-A795,U+A7BA-A7BF,U+A7C4-A7C6,U+AB39,U+AB5E,U+AB66-AB68,U+E0B8,U+E0BA,U+E0BC,U+E0BE,U+F882-F883,U+F891-F892}
+@font-face{font-family:"Ioskeley Mono";font-weight:600 700;font-style:normal;font-display:swap;src:url("../fonts/mono-semibold.c11ab7d6.woff2") format("woff2");unicode-range:U+20-7E,U+A0-FF,U+2000-200D,U+2010-2029,U+202F-2064,U+2190-21FF}
+@font-face{font-family:"Ioskeley Mono";font-weight:600 700;font-style:normal;font-display:swap;src:url("../fonts/mono-semibold-more.6d81ae8b.woff2") format("woff2");unicode-range:U+100-17F,U+1AB,U+1AE,U+218-21B,U+237,U+24B,U+256,U+26B,U+26D,U+273,U+279,U+27B,U+27D-27E,U+282,U+285,U+288,U+290,U+2AF,U+2B5,U+300-36F,U+1D6C-1D76,U+1D80-1D9A,U+1DA9-1DAA,U+1DAF,U+1DB3,U+1DB5,U+1DBC,U+1E03,U+1E0B,U+1E23,U+2070,U+2074-2079,U+2080-2089,U+20A1,U+20A3-20AF,U+20B1-20B5,U+20B8-20BA,U+20BC-20BF,U+20D2,U+20D8,U+20EB,U+2200-22FF,U+2500-25FF,U+2948,U+2ADC,U+2AEE,U+2B30,U+2C62,U+2C64,U+A78E,U+A794-A795,U+A7BA-A7BF,U+A7C4-A7C6,U+AB39,U+AB5E,U+AB66-AB68,U+E0B8,U+E0BA,U+E0BC,U+E0BE,U+F882-F883,U+F891-F892}
+@font-face{font-family:"Ioskeley Mono";font-weight:400;font-style:italic;font-display:swap;src:url("../fonts/mono-italic.b662280f.woff2") format("woff2");unicode-range:U+20-7E,U+A0-FF,U+2000-200D,U+2010-2029,U+202F-2064,U+2190-21FF}
+@font-face{font-family:"Ioskeley Mono";font-weight:400;font-style:italic;font-display:swap;src:url("../fonts/mono-italic-more.bde625a1.woff2") format("woff2");unicode-range:U+100-17F,U+1AB,U+1AE,U+218-21B,U+237,U+24B,U+256,U+26B,U+26D,U+273,U+279,U+27B,U+27D-27E,U+282,U+285,U+288,U+290,U+2AF,U+2B5,U+300-36F,U+1D6C-1D76,U+1D80-1D9A,U+1DA9-1DAA,U+1DAF,U+1DB3,U+1DB5,U+1DBC,U+1E03,U+1E0B,U+1E23,U+2070,U+2074-2079,U+2080-2089,U+20A1,U+20A3-20AF,U+20B1-20B5,U+20B8-20BA,U+20BC-20BF,U+20D2,U+20D8,U+20EB,U+2200-22FF,U+2500-25FF,U+2948,U+2ADC,U+2AEE,U+2B30,U+2C62,U+2C64,U+A78E,U+A794-A795,U+A7BA-A7BF,U+A7C4-A7C6,U+AB39,U+AB5E,U+AB66-AB68,U+E0B8,U+E0BA,U+E0BC,U+E0BE,U+F882-F883,U+F891-F892}
 
+/* Design tokens, from lok-design-system (kit/tokens.css and colors.css): only
+   what this app uses. Each colour holds its light and dark value once:
+   light-dark() picks one from the color-scheme in force. <html data-theme>
+   pins the scheme, <html data-color> picks a colour set (js/head.js, js/ui.js). */
 :root {
-  /* Theme-independent */
+  color-scheme: light dark;
+  --lok-mono:
+    "Ioskeley Mono", "IBM Plex Mono", ui-monospace, Menlo, Consolas,
+    "IBM Plex Sans SC", "PingFang SC", "Microsoft YaHei", monospace;
+  /* Blocks and cards; menus and toasts; dialogs */
+  --lok-shadow-card: 3px 3px 5px var(--lok-shade-1);
+  --lok-shadow-menu: 3px 3px 6px var(--lok-shade-2);
+  --lok-shadow-dialog: 5px 5px 10px var(--lok-shade-3);
+  /* Controls in bars, controls in forms, window titles, menu rows */
+  --lok-ctl: 24px;
+  --lok-ctl-form: 32px;
+  --lok-title-h: 31px;
+  --lok-row-h: 28px;
+  --lok-fast: 0.15s ease;
+  /* 5 + control + 5 + 1. A plain number: getHeaderHeight() in js/ui.js reads it. */
   --header-height: 35px;
-  --font-mono:
-    ui-monospace, Menlo, Monaco, "Cascadia Mono", "Segoe UI Mono",
-    "Roboto Mono", "Oxygen Mono", "Ubuntu Mono", "Source Code Pro",
-    "Fira Mono", "Droid Sans Mono", "Consolas", "Courier New", monospace;
-  /* Menus, dropdowns and popovers */
-  --shadow: 3px 3px 6px rgba(0, 0, 0, 0.25);
-  /* Blocks, cards and panes */
-  --shadow-strong: 3px 3px 5px rgba(0, 0, 0, 0.3);
-
-  --bg-color: #f0f0f0;
-  --text-color: #333;
-  --block-bg: #fff;
-  --block-border: #333333;
-  --header-bg: #f0f0f0;
-  --header-border: #333333;
-  --internal-border: #c4c4c4;
-  /* Borders of buttons, inputs and other small controls: soft in light mode,
-     the block border in dark mode. */
-  --control-border: var(--internal-border);
-  /* Border of controls filled with a solid colour (primary / danger
-     buttons). Light mode keeps the soft control border; dark mode leaves it
-     unset (initial), so they fall back to their fill colour. */
-  --filled-control-border: var(--internal-border);
-  --button-bg: #ddd;
-  --button-hover: #ccc;
-  --detail-bg: #fff;
-  --detail-header-bg: #f0f0f0;
-  --detail-meta-bg: #fafafa;
-  --detail-border: #333;
-  --log-bg: #333;
-  --log-text: #f0f0f0;
-  --loading-bg: #ddd;
-  --loading-bar: #333;
-  --link-color: #0077cc;
-  --icon-color: var(--text-color);
-  --channel-block-border: var(--link-color);
-  --channel-block-text: var(--link-color);
-  --vis-public-color: #17ac10;
-  --vis-private-color: #c32222;
-  --vis-closed-color: var(--text-color);
-  --focus-color: #000;
-  /* Inverse of --focus-color, for text drawn on it (drag badges). */
-  --focus-ink: #fff;
-  /* Behind images in blocks while they load / where they are transparent. */
-  --image-bg: #eee;
-  --quote-border: #3338;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root[data-theme="system"] {
-    --bg-color: #111;
-    --text-color: #f0f0f0;
-    --block-bg: #2a2a2a;
-    --block-border: #555;
-    --header-bg: #1a1a1a;
-    --header-border: #444;
-    --internal-border: #444;
-    --control-border: var(--block-border);
-    --filled-control-border: initial;
-    --button-bg: #333;
-    --button-hover: #444;
-    --detail-bg: #1a1a1a;
-    --detail-header-bg: #222;
-    --detail-meta-bg: #2a2a2a;
-    --detail-border: #444;
-    --log-bg: #1a1a1a;
-    --loading-bg: #222;
-    --loading-bar: #444;
-    --link-color: #66b3ff;
-    --vis-public-color: #5fd457;
-    --vis-private-color: #ff7066;
-    --focus-color: #fff;
-    --focus-ink: #000;
-    --image-bg: #333;
-    --quote-border: #f0f0f088;
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+
+/* Touch sizes */
+@media (max-width: 768px), (pointer: coarse) {
+  :root {
+    --lok-ctl: 32px;
+    --lok-ctl-form: 36px;
+    --lok-title-h: 39px;
+    --lok-row-h: 36px;
+    --header-height: 43px;
   }
 }
 
-:root[data-theme="dark"] {
-  --bg-color: #111;
-  --text-color: #f0f0f0;
-  --block-bg: #2a2a2a;
-  --block-border: #555;
-  --header-bg: #1a1a1a;
-  --header-border: #444;
-  --internal-border: #444;
-  --control-border: var(--block-border);
-  --filled-control-border: initial;
-  --button-bg: #333;
-  --button-hover: #444;
-  --detail-bg: #1a1a1a;
-  --detail-header-bg: #222;
-  --detail-meta-bg: #2a2a2a;
-  --detail-border: #444;
-  --log-bg: #1a1a1a;
-  --loading-bg: #222;
-  --loading-bar: #444;
-  --link-color: #66b3ff;
-  --vis-public-color: #5fd457;
-  --vis-private-color: #ff7066;
-  --focus-color: #fff;
-  --focus-ink: #000;
-  --image-bg: #333;
-  --quote-border: #f0f0f088;
+:root,
+[data-color="default"] {
+  --lok-bg: light-dark(#f0f0f0, #111);
+  --lok-bar: light-dark(#f0f0f0, #1a1a1a);
+  --lok-surface: light-dark(#fff, #1e1e1e);
+  --lok-raised: light-dark(#fff, #242424);
+  --lok-sunken: light-dark(#fafafa, #191919);
+  --lok-placeholder: light-dark(#eee, #2a2a2a);
+  --lok-dot-soft: light-dark(#cacaca, #333);
+  --lok-text: light-dark(#333, #f0f0f0);
+  --lok-text-2: light-dark(#4d4d4d, #c2c2c2);
+  --lok-muted: light-dark(#666, #999);
+  --lok-link: light-dark(#0070c1, #66b3ff);
+  --lok-line-outer: light-dark(#333, #555);
+  --lok-line-inner: light-dark(#c4c4c4, #555);
+  --lok-line-hover: light-dark(#8f8f8f, #777);
+  --lok-control: light-dark(#ddd, #333);
+  --lok-control-hover: light-dark(#ccc, #444);
+  --lok-control-on: light-dark(#bdbdbd, #525252);
+  --lok-row-hover: light-dark(#e8e8e8, #2a2a2a);
+  --lok-row-on: light-dark(#ddd, #383838);
+  --lok-focus: light-dark(#000, #fff);
+  --lok-ok: light-dark(#117f0c, #5fd457);
+  --lok-ok-mark: light-dark(#17ac10, #5fd457);
+  --lok-danger: light-dark(#b91f1f, #ff7066);
+  --lok-scrim: light-dark(rgb(51 51 51/.24),rgb(0 0 0/.5));
+  --lok-shade-1: light-dark(rgb(0 0 0/.2),rgb(0 0 0/.4));
+  --lok-shade-2: light-dark(rgb(0 0 0/.25),rgb(0 0 0/.55));
+  --lok-shade-3: light-dark(rgb(0 0 0/.3),rgb(0 0 0/.6));
 }
+
+[data-color="soft"] {
+  --lok-bg: light-dark(#e6e6e6, #2a2a2a);
+  --lok-bar: light-dark(#e6e6e6, #303030);
+  --lok-surface: light-dark(#f5f5f5, #333333);
+  --lok-raised: light-dark(#f5f5f5, #383838);
+  --lok-sunken: light-dark(#f0f0f0, #2f2f2f);
+  --lok-placeholder: light-dark(#e4e4e4, #3d3d3d);
+  --lok-dot-soft: light-dark(#c1c1c1, #454545);
+  --lok-text: light-dark(#494949, #d5d5d5);
+  --lok-text-2: light-dark(#545454, #c1c1c1);
+  --lok-muted: light-dark(#606060, #a8a8a8);
+  --lok-link: light-dark(#38699a, #8cbae9);
+  --lok-line-outer: light-dark(#707070, #595959);
+  --lok-line-inner: light-dark(#bcbcbc, #595959);
+  --lok-line-hover: light-dark(#888888, #8b8b8b);
+  --lok-control: light-dark(#d4d4d4, #454545);
+  --lok-control-hover: light-dark(#c3c3c3, #565656);
+  --lok-control-on: light-dark(#c0c0c0, #575757);
+  --lok-row-hover: light-dark(#dedede, #3d3d3d);
+  --lok-row-on: light-dark(#d4d4d4, #4a4a4a);
+  --lok-focus: light-dark(#222222, #e6e6e6);
+  --lok-ok: light-dark(#3d7339, #83c67d);
+  --lok-ok-mark: light-dark(#569d50, #83c67d);
+  --lok-danger: light-dark(#943e37, #f79d94);
+}
+
+[data-color="cold"] {
+  --lok-bg: light-dark(#e7ebf3, #1f2430);
+  --lok-bar: light-dark(#e7ebf3, #252a37);
+  --lok-surface: light-dark(#f7faff, #292e3a);
+  --lok-raised: light-dark(#f7faff, #2d323f);
+  --lok-sunken: light-dark(#f0f5fc, #252a36);
+  --lok-placeholder: light-dark(#e5e9f1, #333845);
+  --lok-dot-soft: light-dark(#bbc7d7, #394053);
+  --lok-text: light-dark(#27303f, #e2e9f8);
+  --lok-text-2: light-dark(#404b5b, #b6bccb);
+  --lok-muted: light-dark(#576477, #9faac4);
+  --lok-link: light-dark(#376ab5, #a7bffe);
+  --lok-line-outer: light-dark(#28303d, #5a6276);
+  --lok-line-inner: light-dark(#b6c1d1, #5a6276);
+  --lok-line-hover: light-dark(#828c9c, #7d859b);
+  --lok-control: light-dark(#d4d9e0, #3b404d);
+  --lok-control-hover: light-dark(#c3c8cf, #4b515f);
+  --lok-control-on: light-dark(#b5b9c0, #595f6d);
+  --lok-row-hover: light-dark(#dfe4eb, #333845);
+  --lok-row-on: light-dark(#d4d9e0, #3f4552);
+  --lok-focus: light-dark(#000, #fff);
+  --lok-ok: light-dark(#2f792a, #8ae483);
+  --lok-ok-mark: light-dark(#41a43b, #8ae483);
+  --lok-danger: light-dark(#a5342d, #fd8f85);
+}
+
+[data-color="warm"] {
+  --lok-bg: light-dark(#f1e9d6, #292520);
+  --lok-bar: light-dark(#f1e9d6, #2f2b26);
+  --lok-surface: light-dark(#fff7e7, #322e29);
+  --lok-raised: light-dark(#fff7e7, #37332e);
+  --lok-sunken: light-dark(#fbf2df, #2e2a25);
+  --lok-placeholder: light-dark(#efe7d4, #3c3833);
+  --lok-dot-soft: light-dark(#d0c3a7, #494033);
+  --lok-text: light-dark(#342e21, #fce6c4);
+  --lok-text-2: light-dark(#4f493b, #ceb999);
+  --lok-muted: light-dark(#6b614b, #bba88c);
+  --lok-link: light-dark(#925e0b, #f4b57b);
+  --lok-line-outer: light-dark(#382e16, #6b6254);
+  --lok-line-inner: light-dark(#cabda2, #6b6254);
+  --lok-line-hover: light-dark(#95896f, #8f8577);
+  --lok-control: light-dark(#dfd6c3, #45413b);
+  --lok-control-hover: light-dark(#cec5b3, #55514b);
+  --lok-control-on: light-dark(#bfb7a4, #645f59);
+  --lok-row-hover: light-dark(#eae1ce, #3c3833);
+  --lok-row-on: light-dark(#dfd6c3, #494540);
+  --lok-focus: light-dark(#000, #fff);
+  --lok-ok: light-dark(#277922, #87e67f);
+  --lok-ok-mark: light-dark(#37a431, #87e67f);
+  --lok-danger: light-dark(#a82d28, #fc9288);
+}
+
+/* Drawn scrollbars (js/scroll.js), above every layer of the app */
+:root{--lok-scroll:light-dark(rgb(0 0 0/.34),rgb(255 255 255/.34));--lok-scroll-hover:light-dark(rgb(0 0 0/.62),rgb(255 255 255/.62))}
+:root.lok-draw,:root.lok-draw *{scrollbar-width:none}
+lok-scrollbar{position:fixed;display:block;margin:0!important;user-select:none;touch-action:none;opacity:1;transition:opacity .2s ease,background-color var(--lok-fast);animation:lok-sb .15s ease}
+lok-scrollbar.is-out{opacity:0}
+@keyframes lok-sb{from{opacity:0}}
+lok-scrollbar>i{position:absolute;display:block}
+lok-scrollbar>i::before{content:"";position:absolute;inset:2px;background:var(--lok-scroll);transition:background-color var(--lok-fast),inset var(--lok-fast)}
+lok-scrollbar[data-axis=y]>i{left:0;right:0;top:0}
+lok-scrollbar[data-axis=x]>i{top:0;bottom:0;left:0}
+lok-scrollbar[data-axis=y]:not(:hover,.is-held)>i::before{left:4px}
+lok-scrollbar[data-axis=x]:not(:hover,.is-held)>i::before{top:4px}
+lok-scrollbar:is(:hover,.is-held){background:color-mix(in srgb,var(--lok-text) 7%,transparent)}
+lok-scrollbar>i:hover::before,lok-scrollbar.is-held>i::before{background:var(--lok-scroll-hover)}
+lok-scrollbar{z-index:10011!important}
